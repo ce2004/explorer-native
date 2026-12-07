@@ -19,7 +19,7 @@ Part of the Explorer Native notes for Claude; CLAUDE.md says when to read this f
 
 ## The CI server run (tests\ServerRun.cs)
 
-- `EXPLORERNATIVE_SELFTEST_SERVER=1` is the run that gates every release (release.yml `test` job) and every push to main (ci.yml). `Check` turns a failure into SKIP, printed with its reason, only when `ServerRun.Excuse` names a reason that is really true of that machine: no audio device (Windows lists no playback endpoint, and the detail is one of the no-device symptoms), elevated (permission checks an administrator cannot fail), shared timing (two named timing checks and the describer window's timer-driven conversation), no signed-in desktop (HKCU Run).
+- `EXPLORERNATIVE_SELFTEST_SERVER=1` was the run that gated every release and every push to main from 7.1.0 to 7.4.0; since 7.4.0 GitHub runs no tests (the suite runs on the development PC before a push), and this is kept for a manual run. `Check` turns a failure into SKIP, printed with its reason, only when `ServerRun.Excuse` names a reason that is really true of that machine: no audio device (Windows lists no playback endpoint, and the detail is one of the no-device symptoms), elevated (permission checks an administrator cannot fail), shared timing (two named timing checks and the describer window's timer-driven conversation), no signed-in desktop (HKCU Run).
 - RULE: never add a check to ServerRun to get a release out. Fix the test or the code. Add one only when the runner itself makes the check impossible, and write why.
 - The 7.0.1 release run (the last before the gate) had 9,313 passed and 40 failed, all of them in those categories.
 

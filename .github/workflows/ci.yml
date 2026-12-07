@@ -1,8 +1,9 @@
-name: build and test
+name: build
 
-# Every push to main and every pull request: both projects build, for both
-# architectures, and the self-test runs. A red run here is a release that
-# would have been stopped (release.yml runs the same test before it publishes).
+# Every push to main and every pull request: the app builds for both
+# architectures and the test project compiles. No self-test (7.4.0, Conner:
+# "if its already tested here, don't test it on gh. save time"): the suite
+# runs on the development PC before anything is pushed.
 on:
   push:
     branches: [main]
@@ -17,9 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -35,19 +36,8 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
-      # Google Drive is a WinFsp volume (4.3.0), and its tests mount one.
-      - name: Install WinFsp for the drive tests
+      - name: Build the self-test (compiles only)
         shell: pwsh
         run: |
-          Invoke-WebRequest https://github.com/winfsp/winfsp/releases/download/v2.1/winfsp-2.1.25156.msi -OutFile winfsp.msi
-          Start-Process msiexec.exe -ArgumentList '/i winfsp.msi /qn /norestart' -Wait
-
-      # EXPLORERNATIVE_SELFTEST_SERVER skips only what this runner cannot do
-      # (no audio device, elevated, no desktop, shared timing), each with a
-      # SKIP line saying why. Anything else that fails fails the run.
-      - name: Self-test
-        shell: pwsh
-        env:
-          EXPLORERNATIVE_SELFTEST_SERVER: '1'
-          EXPLORERNATIVE_PERF_EXE: ${{ github.workspace }}\out\x64\ExplorerNative.exe
-        run: dotnet run --project tests/SelfTest.csproj -c Release -r win-x64
+          dotnet build tests/SelfTest.csproj -c Release -r win-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
