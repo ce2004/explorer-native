@@ -155,12 +155,19 @@ namespace ExplorerNative
 
                 bool anyRenamed = false;
 
+                // The executable this process is running, whatever it is called.
+                // A release download is ExplorerNative-arm64.exe (or -x64.exe),
+                // and looking only for ExplorerNative.exe beside it installed
+                // nothing: "The executable was not copied" (7.4.0).
+                var runningExe = RunningExe;
+                var files = FilesToInstall(source, runningExe);
+
                 // The application's own files and nothing else. It copied every
                 // file beside the executable, which for a copy run from Downloads
                 // is the whole of Downloads, installed and then kept in step.
-                foreach (var file in FilesToInstall(source))
+                foreach (var file in files)
                 {
-                    var name = Path.GetFileName(file);
+                    var name = InstalledName(file);
                     var target = Path.Combine(Directory, name);
 
                     try
@@ -180,7 +187,8 @@ namespace ExplorerNative
                 // copy that half-wrote, or that landed somewhere else because a
                 // path was wrong, otherwise reports success and is found later by
                 // somebody wondering why their change is not in the application.
-                var wanted = HashOf(Path.Combine(source, ProductName + ".exe"));
+                var wanted = HashOf(files.FirstOrDefault(f => InstalledName(f).Equals(ProductName + ".exe", StringComparison.OrdinalIgnoreCase))
+                                    ?? Path.Combine(source, ProductName + ".exe"));
                 var landed = HashOf(ExePath);
 
                 if (wanted != null && landed != null && wanted != landed)
@@ -188,7 +196,7 @@ namespace ExplorerNative
                         "The installed executable does not match the one that was installed. " +
                         "Nothing has been left half-written, but the copy did not take.");
 
-                SweepStale(FilesToInstall(source));
+                SweepStale(files.Select(InstalledName));
 
                 return new InstallResult(true, ExePath, null, anyRenamed, landed);
             }
@@ -385,11 +393,9 @@ namespace ExplorerNative
         /// of the application and would be loaded in preference to what is inside
         /// it if the layout ever changed back.
         /// </summary>
-        private static void SweepStale(IEnumerable<string> installed)
+        private static void SweepStale(IEnumerable<string> installedNames)
         {
-            var expected = new HashSet<string>(
-                installed.Select(Path.GetFileName)!,
-                StringComparer.OrdinalIgnoreCase);
+            var expected = new HashSet<string>(installedNames, StringComparer.OrdinalIgnoreCase);
 
             foreach (var stale in System.IO.Directory.GetFiles(Directory))
             {
@@ -416,7 +422,7 @@ namespace ExplorerNative
         /// text file or a download that happens to share the folder is not
         /// mistaken for part of the program.
         /// </summary>
-        internal static List<string> FilesToInstall(string source)
+        internal static List<string> FilesToInstall(string source, string? runningExe = null)
         {
             var exe = Path.Combine(source, ProductName + ".exe");
             var files = new List<string>();
@@ -426,6 +432,7 @@ namespace ExplorerNative
             if (!File.Exists(Path.Combine(source, ProductName + ".dll")))
             {
                 if (File.Exists(exe)) files.Add(exe);
+                else if (IsExecutableIn(runningExe, source)) files.Add(runningExe!);
                 return files;
             }
 
@@ -441,6 +448,38 @@ namespace ExplorerNative
             }
 
             return files;
+        }
+
+        /// <summary>The executable this process was started from, or null.</summary>
+        internal static string? RunningExe
+        {
+            get { try { return Environment.ProcessPath; } catch { return null; } }
+        }
+
+        /// <summary>
+        /// The name a file takes in the install folder. The only executable the
+        /// install takes is the program itself, which may carry a download's
+        /// name (ExplorerNative-arm64.exe); it is installed as ExplorerNative.exe,
+        /// the path the registry names.
+        /// </summary>
+        internal static string InstalledName(string file)
+        {
+            var name = Path.GetFileName(file);
+            return Path.GetExtension(name).Equals(".exe", StringComparison.OrdinalIgnoreCase)
+                ? ProductName + ".exe"
+                : name;
+        }
+
+        private static bool IsExecutableIn(string? exe, string folder)
+        {
+            try
+            {
+                return !string.IsNullOrEmpty(exe) && File.Exists(exe) &&
+                       Path.GetExtension(exe).Equals(".exe", StringComparison.OrdinalIgnoreCase) &&
+                       string.Equals(Path.GetFullPath(Path.GetDirectoryName(exe)!).TrimEnd(Path.DirectorySeparatorChar),
+                           Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
         }
 
         private static bool TryDelete(string path)

@@ -120,6 +120,13 @@ namespace ExplorerNative
             public int Probing;
 
             /// <summary>
+            /// Where navigation <see cref="HeadingId"/> is going, set before its
+            /// check so Backspace can step up from there (NavigationHistory.StepUpFrom).
+            /// </summary>
+            public string HeadingTo = "";
+            public int HeadingId;
+
+            /// <summary>
             /// The pending reload is ours, new preferences, a mount arriving,
             /// and nothing on disk changed, so "changed" is not said for it.
             /// </summary>
@@ -799,6 +806,21 @@ namespace ExplorerNative
         }
 
         private bool _checkingForUpdates;
+
+        /// <summary>
+        /// True while an automatic update must wait (7.4.0): a file operation
+        /// running or waiting to carry on, Preferences open, or Help, Check for
+        /// updates already under way.
+        /// </summary>
+        internal bool BusyForUpdate =>
+            RunningTransfers > 0 || _carryable.Count > 0 || PreferencesOpen || _checkingForUpdates;
+
+        /// <summary>The folders, tabs and window place, written into settings before an automatic update.</summary>
+        internal void CaptureStateForUpdate()
+        {
+            CaptureState();
+            CaptureWindowGeometry();
+        }
 
         /// <summary>
         /// Help, Check for updates. Asks GitHub, says what it found, and on Yes
@@ -2866,6 +2888,8 @@ namespace ExplorerNative
             // one finishing late took the window back to a folder somebody had
             // already moved on from.
             int mine = ++pane.NavigationId;
+            pane.HeadingTo = path;
+            pane.HeadingId = mine;
 
             // Going anywhere is leaving the results. Cleared here rather than at
             // each of the places that navigate, because every one of them ends up
@@ -3592,9 +3616,25 @@ namespace ExplorerNative
         private static void DisposeWatch(FileSystemWatcher? watcher, RemovalWatch? removal)
         {
             removal?.Dispose();
+            StopWatcherInBackground(watcher);
+        }
+
+        /// <summary>
+        /// Stops and disposes a watcher on a worker (7.4.0). On a network share
+        /// stopping one waits for the server to cancel its change request,
+        /// measured at 170 to 200 ms on this PC's N: drive, and every step out
+        /// of a folder stopped two (the list's and the size watcher hung off
+        /// it) on the UI thread: Backspace on a share froze for half a second.
+        /// Its events are already ignored by then (the generation moved on).
+        /// </summary>
+        private static void StopWatcherInBackground(FileSystemWatcher? watcher)
+        {
             if (watcher == null) return;
-            try { watcher.EnableRaisingEvents = false; } catch { }
-            try { watcher.Dispose(); } catch { }
+            _ = Task.Run(() =>
+            {
+                try { watcher.EnableRaisingEvents = false; } catch { }
+                try { watcher.Dispose(); } catch { }
+            });
         }
 
         private static void DisarmWatcher(Pane pane)
@@ -3613,9 +3653,7 @@ namespace ExplorerNative
             pane.Removal?.Dispose();
             pane.Removal = null;
 
-            if (watcher == null) return;
-            try { watcher.EnableRaisingEvents = false; } catch { }
-            try { watcher.Dispose(); } catch { }
+            StopWatcherInBackground(watcher);
         }
 
         /// <summary>From a watcher's thread: the first change of a burst has arrived.</summary>
@@ -6198,7 +6236,9 @@ namespace ExplorerNative
             // cope with the pane being in a state nobody expected. Not
             // Directory.GetParent, which strips a trailing dot from every part
             // of the path, so Backspace in "Backup.\Disc 1" went to "Backup".
-            var parent = SafeParent(Active.CurrentPath);
+            var pane = Active;
+            var parent = SafeParent(NavigationHistory.StepUpFrom(pane.CurrentPath, pane.HeadingTo,
+                pane.Probing != 0 && pane.Probing == pane.NavigationId && pane.HeadingId == pane.NavigationId));
 
             if (string.IsNullOrEmpty(parent)) { Navigate(DrivesPath); return; }
             Navigate(parent);
@@ -11420,7 +11460,19 @@ namespace ExplorerNative
                     RemoveSyncPairs(touched.Select(t => t.Pair.Id).ToHashSet());
                 }
 
-                if (_settings.ConfirmDelete && touched.Count == 0)
+                // A network share has no Recycle Bin (7.4.0). The shell found that
+                // out by walking the whole tree over the network, asked whether to
+                // delete for good, then deleted one file at a time. Asked here
+                // instead, even with confirmation off, as the shell always did,
+                // and deleted for good many at a time.
+                string? noBinRoot = null;
+                if (!permanent && !onDrive && paths.FirstOrDefault(ShellDelete.IsNetworkPath) is { } shared)
+                {
+                    noBinRoot = SafePathRoot(shared)?.TrimEnd('\\') ?? "This network folder";
+                    permanent = true;
+                }
+
+                if ((_settings.ConfirmDelete || noBinRoot != null) && touched.Count == 0)
                 {
                     var what = paths.Length == 1 ? $"\"{Path.GetFileName(paths[0])}\"" : $"{paths.Length} items";
 
@@ -11430,6 +11482,8 @@ namespace ExplorerNative
                     // which is not a sentence, and this one is read out loud.
                     var question = onDrive
                         ? $"Really move {what} to the Google Drive trash?"
+                        : noBinRoot != null
+                            ? $"{noBinRoot} has no Recycle Bin. Really permanently delete {what}?"
                         : permanent
                             ? $"Really permanently delete {what}?"
                             : $"Really send {what} to the Recycle Bin?";
@@ -11482,6 +11536,7 @@ namespace ExplorerNative
                         var owner = windowHandle;
                         var errors = new List<string>();
                         var toRecycle = new List<string>();
+                        var onShare = new List<string>();
 
                         foreach (var path in paths)
                         {
@@ -11500,6 +11555,13 @@ namespace ExplorerNative
 
                                 // Directory.Delete with read-only cleared, links never
                                 // followed, and any name or length; see ShellDelete.
+                                if (permanent && ShellDelete.IsNetworkPath(path))
+                                {
+                                    // Many at once below: one at a time is a
+                                    // round trip to the server per file.
+                                    onShare.Add(path);
+                                    continue;
+                                }
                                 if (permanent)
                                 {
                                     ShellDelete.DeletePermanently(path);
@@ -11521,6 +11583,7 @@ namespace ExplorerNative
                             catch (Exception ex) { errors.Add($"{Path.GetFileName(path)}: {ex.Message}"); }
                         }
 
+                        done += ShellDelete.DeleteManyInParallel(onShare, errors);
                         done += RecycleAll(toRecycle, owner, errors);
                         return (done, errors);
                     });

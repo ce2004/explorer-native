@@ -80,6 +80,7 @@ namespace ExplorerNative
             RegisterContextMenu = old.RegisterContextMenu,
             RegisteredExePath = old.RegisteredExePath,
             FoldersTakenAt = old.FoldersTakenAt,
+            AutoUpdateCheckedAt = old.AutoUpdateCheckedAt,
         };
     }
 }

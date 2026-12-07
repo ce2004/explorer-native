@@ -2413,8 +2413,22 @@ namespace ExplorerNative
         /// </summary>
         public void CancelPrepare()
         {
-            lock (_gate) _prepareSequence++;
-            DropPending();
+            // Let go of here, closed on a worker. This is called from the UI
+            // thread when the cursor settles on a folder, and closing a file on a
+            // share that still has a read out waits for the server: Backspace out
+            // of a folder of tracks on a NAS froze the window for 300 to 800ms
+            // (measured, 7.4.0). Taking it out of _pending under the lock is what
+            // keeps the order with the next Prepare; the close itself can wait.
+            StreamingSource? going;
+            lock (_gate)
+            {
+                _prepareSequence++;
+                going = _pending;
+                _pending = null;
+                _pendingPath = "";
+            }
+            if (going != null)
+                ThreadPool.QueueUserWorkItem(_ => { try { going.Dispose(); } catch { } });
         }
 
         /// <summary>Throws away a readied download that nothing is going to use.</summary>

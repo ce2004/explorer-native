@@ -1438,6 +1438,12 @@ namespace ExplorerNative
         private static void SourceShapes()
         {
             var player = SourceText("AudioPlayer.cs");
+            int cancelAt = player.IndexOf("public void CancelPrepare()", StringComparison.Ordinal);
+            int cancelEnd = cancelAt < 0 ? -1 : player.IndexOf("\n        }", cancelAt, StringComparison.Ordinal);
+            var cancelBody = cancelEnd < 0 ? "" : player[cancelAt..cancelEnd];
+            Check("letting go of a readied track closes its file on a worker, not on the UI thread that asked",
+                cancelBody.Contains("ThreadPool.QueueUserWorkItem", StringComparison.Ordinal) &&
+                !cancelBody.Contains("DropPending();", StringComparison.Ordinal));
             Check("a track that installs paused starts the release clock",
                 player.Contains("direct.Pause();\n                ArmRelease();") ||
                 player.Contains("direct.Pause();\r\n                ArmRelease();"));

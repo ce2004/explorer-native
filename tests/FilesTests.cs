@@ -3726,6 +3726,7 @@ namespace ExplorerNative
                 LongPaths(top);
                 DotsAndSpaces(top);
                 Failures(top);
+                ManyAtOnce(top);
             }
             catch (Exception ex) { Check("the delete tests ran to the end", false, ex.ToString()); }
             finally
@@ -3805,6 +3806,44 @@ namespace ExplorerNative
             Junction(lone, outside);
             Try("a junction chosen on its own is removed", lone);
             Check("and its target is untouched", Intact());
+        }
+
+        /// <summary>
+        /// 7.4.0: a share deletes many items at once. Same promises as the
+        /// one-at-a-time delete: read-only goes, a junction is never followed.
+        /// Run on the local disk, where the code path is the same.
+        /// </summary>
+        private static void ManyAtOnce(string top)
+        {
+            Check("a mapped or \\server path is a network path", ShellDelete.IsNetworkPath(@"\\server\share\folder"));
+            Check("and so is the literal UNC form", ShellDelete.IsNetworkPath(@"\\?\UNC\server\share\folder"));
+            Check("a path on this PC is not", !ShellDelete.IsNetworkPath(Path.GetTempPath()));
+
+            var outside = Path.Combine(top, "many-outside");
+            Directory.CreateDirectory(outside);
+            var keep = Path.Combine(outside, "keep.txt");
+            File.WriteAllText(keep, "precious");
+
+            var a = Path.Combine(top, "many-a");
+            for (int d = 0; d < 3; d++)
+            {
+                var sub = Path.Combine(a, "sub" + d, "deeper");
+                Directory.CreateDirectory(sub);
+                for (int f = 0; f < 40; f++) File.WriteAllText(Path.Combine(sub, $"f{f}.txt"), "x");
+            }
+            File.SetAttributes(Path.Combine(a, "sub1", "deeper", "f3.txt"), FileAttributes.ReadOnly);
+            new DirectoryInfo(Path.Combine(a, "sub2")).Attributes |= FileAttributes.ReadOnly;
+            Junction(Path.Combine(a, "sub0", "j"), outside);
+            var b = Path.Combine(top, "many-b.txt");
+            File.WriteAllText(b, "x");
+            File.SetAttributes(b, FileAttributes.ReadOnly);
+
+            var errors = new List<string>();
+            int done = ShellDelete.DeleteManyInParallel(new[] { a, b }, errors);
+            Check("a tree and a file deleted many at once are both gone", done == 2 && Gone(a) && Gone(b),
+                string.Join("; ", errors));
+            Check("and what a junction inside pointed at is untouched",
+                File.Exists(keep) && File.ReadAllText(keep) == "precious");
         }
 
         private static void LongPaths(string top)

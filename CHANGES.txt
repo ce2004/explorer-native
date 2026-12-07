@@ -1,3 +1,9 @@
+7.4.0
+New: automatic updates. Explorer Native checks for a new version every 10 hours and installs it by itself, then restarts where you were. It never updates while a file operation is running, such as a copy, move, delete, compress, extract or convert, or while files are still going up to Google Drive; it waits until they finish. It is on by default. To turn it off, untick "Update automatically" in Preferences, Integration.
+Bug fixed: if you ran a downloaded copy, such as ExplorerNative-arm64.exe, and turned on opening every folder in Explorer Native, it said "Could not install a permanent copy, so folders will open this build instead. Rebuilding the project will break that. The executable was not copied." Now it installs itself whatever the file is called.
+Bug fixed: on a network drive, such as N: on a NAS, going into a folder, backing out of one, or going back to the drives list paused for about half a second each time, and pressing Backspace out of a folder of music or videos could freeze for most of a second. Holding Backspace in a deep folder also lost presses, so it took longer to get out. Now it moves straight away, and every press counts.
+Bug fixed: deleting on a network drive took ages, because Windows tried the Recycle Bin, which a network drive does not have, and then deleted one file at a time. Now Explorer Native asks once whether to delete permanently, then deletes many files at once: in testing, 180 files went in about 2 seconds instead of 45.
+
 7.3.2
 Bug fixed: with Ambience on, the voice's echo could still be heard after each word, and the room dropped away whenever someone spoke, so it pumped up and down. Ambience now takes the echo out with the voice, and fills the room back in where the voice was, so the background plays on steadily under the words. Whispers are taken out too.
 

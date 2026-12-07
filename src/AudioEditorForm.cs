@@ -1022,6 +1022,16 @@ namespace ExplorerNative
         /// unsaved edits was not asked and the edits were lost without a word.
         /// Refuses while one is saving. True when it may go ahead. UI thread.
         /// </summary>
+        /// <summary>True while any editor has unsaved changes or is saving: an automatic update waits.</summary>
+        internal static bool AnyUnsavedOrSaving
+        {
+            get
+            {
+                s_open.RemoveAll(editor => editor.IsDisposed);
+                return s_open.Any(editor => editor._saving || editor._history is { Unsaved: true });
+            }
+        }
+
         internal static bool ConfirmEndingEditors(IWin32Window? owner, string verb)
         {
             s_open.RemoveAll(editor => editor.IsDisposed);

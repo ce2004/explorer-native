@@ -364,6 +364,11 @@ namespace ExplorerNative
             _registrationWatch.Tick += (_, _) => CheckFolderRegistration();
             _registrationWatch.Start();
 
+            // Automatic updates (7.4.0): looked at every 10 minutes, acted on
+            // once 10 hours have passed since the last check.
+            _autoUpdateWatch.Tick += (_, _) => AutoUpdateTick();
+            _autoUpdateWatch.Start();
+
             // "Start minimised" is about an unprompted startup, signing in, or
             // the Run key firing. Being handed a folder is a direct request to
             // look at something, so it wins: without this, double-clicking a
@@ -428,6 +433,86 @@ namespace ExplorerNative
                 if (ShellRegistration.Reconcile(_settings)) _settings.Save();
             }
             catch (Exception ex) { Diag.Note(ex); }
+        }
+
+        private readonly System.Windows.Forms.Timer _autoUpdateWatch = new() { Interval = 10 * 60_000 };
+
+        private bool _autoUpdating;
+
+        /// <summary>
+        /// True when an automatic update has to wait: any file operation (a
+        /// copy, move, delete, compress, extract or convert, or one waiting to
+        /// carry on), files still on their way to Google Drive, an audio editor
+        /// with unsaved work, or a dialog open in front of somebody.
+        /// </summary>
+        private bool AutoUpdateMustWait()
+        {
+            if (_form is { IsDisposed: false } form && form.BusyForUpdate) return true;
+            if (ProgressForm.Running.Count > 0) return true;
+            if (_drive.UploadNames.Count > 0) return true;
+            if (AudioEditorForm.AnyUnsavedOrSaving) return true;
+            if (_audioDialogOpen || _askingAppleSignIn) return true;
+            foreach (Form open in Application.OpenForms)
+                if (!open.IsDisposed && open.Modal) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Every 10 minutes: when automatic updates are on and 10 hours have
+        /// passed since the last check, asks GitHub, and installs a newer release
+        /// the way Help, Check for updates does, without asking. A file
+        /// operation holds it back; the next tick tries again, so it happens
+        /// soon after the operation ends.
+        /// </summary>
+        private async void AutoUpdateTick()
+        {
+            if (_quitting || _autoUpdating || !_settings.AutoUpdate || _settings.UnreadableOnDisk) return;
+            if (!Updater.AutoUpdateDue(_settings.AutoUpdateCheckedAt, DateTime.UtcNow.Ticks)) return;
+            if (AutoUpdateMustWait()) return;
+
+            _autoUpdating = true;
+            try
+            {
+                Updater.Release? release;
+                try { release = await Updater.CheckAsync(); }
+                catch (Exception ex)
+                {
+                    // Offline or GitHub busy: tried again in an hour, not every tick.
+                    Diag.Note(ex);
+                    _settings.AutoUpdateCheckedAt = DateTime.UtcNow.Ticks - (Updater.AutoUpdateEvery - TimeSpan.FromHours(1)).Ticks;
+                    _settings.Save();
+                    return;
+                }
+
+                _settings.AutoUpdateCheckedAt = DateTime.UtcNow.Ticks;
+                _settings.Save();
+                if (release == null || _quitting || !_settings.AutoUpdate) return;
+
+                var exe = await Updater.DownloadAsync(release);
+
+                // Asked again: an operation may have started during the download.
+                // The download is kept for the next try only by the next check.
+                while (!_quitting && _settings.AutoUpdate && AutoUpdateMustWait())
+                    await System.Threading.Tasks.Task.Delay(TimeSpan.FromMinutes(1));
+                if (_quitting || !_settings.AutoUpdate) return;
+
+                Notify("update.auto", $"Updating Explorer Native to version {Updater.Text(release.Version)}. It will restart");
+                try { if (_form is { IsDisposed: false } form) form.CaptureStateForUpdate(); }
+                catch (Exception ex) { Diag.Note(ex); }
+                _settings.Save();
+
+                using var installer = Updater.StartInstall(exe, release);
+                await installer.WaitForExitAsync();
+                if (installer.ExitCode != 0 && !_quitting)
+                    Notify("update.auto.failed", "The automatic update did not work: the new version could not be installed");
+            }
+            catch (Exception ex)
+            {
+                // async void off a timer: nothing may escape.
+                Diag.Note(ex);
+                if (!_quitting) Notify("update.auto.failed", "The automatic update did not work: " + NameRules.PlainUpdateFailure(ex));
+            }
+            finally { _autoUpdating = false; }
         }
 
         private System.Threading.Timer? _settingsRetry;
@@ -3566,6 +3651,7 @@ namespace ExplorerNative
             Speech.UseUiaHost(null, null);
             AppleMusicClient.SignInRejected -= OnAppleSignInRejected;
             _registrationWatch.Stop();
+            _autoUpdateWatch.Stop();
 
             try
             {

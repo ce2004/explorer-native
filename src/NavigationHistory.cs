@@ -65,6 +65,18 @@ namespace ExplorerNative
                    char.ToUpperInvariant(path[0]) == char.ToUpperInvariant(driveLetter[0]);
         }
 
+        /// <summary>
+        /// The folder Backspace steps up from: the one already being gone to,
+        /// while that navigation is still checking or reading it, else the one
+        /// on screen. The pane's path changes only once the new folder answers,
+        /// a round trip on a NAS, so a second Backspace inside that time stepped
+        /// up from the old folder again, to the same parent, and the press was
+        /// lost: holding Backspace in a deep folder on a share crawled (Conner,
+        /// 7.4.0).
+        /// </summary>
+        public static string StepUpFrom(string current, string? headingTo, bool stillGoing) =>
+            stillGoing && !string.IsNullOrEmpty(headingTo) ? headingTo : current;
+
         /// <summary>The same place on the letter Drive actually got.</summary>
         public static string? RebaseOnLetter(string? path, string? letter)
         {

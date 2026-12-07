@@ -14,8 +14,9 @@ using System.Threading.Tasks;
 namespace ExplorerNative
 {
     /// <summary>
-    /// Help, Check for updates. Asked for by a person, never on a timer: there is
-    /// no automatic update and no setting for one.
+    /// Help, Check for updates, and the automatic update (7.4.0, Preferences,
+    /// on by default), which the tray runs every 10 hours when no file
+    /// operation is going (TrayApplicationContext.AutoUpdateTick).
     ///
     /// A release is a GitHub release of <see cref="Repository"/> carrying one
     /// single-file executable per architecture. Updating downloads the one for
@@ -30,6 +31,16 @@ namespace ExplorerNative
     internal static class Updater
     {
         public const string Repository = "ce2004/explorer-native";
+
+        /// <summary>How often the automatic update asks GitHub (Conner, 7.4.0).</summary>
+        public static readonly TimeSpan AutoUpdateEvery = TimeSpan.FromHours(10);
+
+        /// <summary>
+        /// Whether the automatic update is due: never checked, 10 hours since
+        /// <paramref name="checkedAt"/> (UTC ticks), or a stamp from the future.
+        /// </summary>
+        public static bool AutoUpdateDue(long checkedAt, long now) =>
+            checkedAt <= 0 || checkedAt > now || now - checkedAt >= AutoUpdateEvery.Ticks;
 
         public sealed record Release(
             Version Version,

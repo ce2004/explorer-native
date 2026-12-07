@@ -488,6 +488,8 @@ namespace ExplorerNative
             Live("hotkey.duplicate", "Shortcut already used here", Application, Say, "{0} is already used by {1}", "Ctrl+Alt+P", "Play or pause"),
             Live("install.done", "Installed", Application, Pop, "Installed to {0}", "%LOCALAPPDATA%\\Programs\\ExplorerNative"),
             Live("install.failed", "Install failed", Application, Loud, "Could not install: {0}", "access denied"),
+            Live("update.auto", "Updating automatically", Application, Pop, "Updating Explorer Native to version {0}. It will restart", "7.4.0"),
+            Live("update.auto.failed", "Automatic update failed", Application, Loud, "The automatic update did not work: {0}", "GitHub could not be reached"),
             Live("shell.default.on", "Now opens folders", Application, Pop, "Explorer Native now opens folders"),
             Live("shell.default.off", "No longer opens folders", Application, Pop, "Windows Explorer opens folders again"),
             // Refused rather than waited on: two shell calls per selected item,

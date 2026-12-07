@@ -30,7 +30,7 @@ namespace ExplorerNative
         /// <summary>Settings no command reads or writes: they describe this run, not a choice.</summary>
         private static readonly HashSet<string> NotOffered = new(StringComparer.Ordinal)
         {
-            nameof(Settings.RegisteredExePath), nameof(Settings.FoldersTakenAt),
+            nameof(Settings.RegisteredExePath), nameof(Settings.FoldersTakenAt), nameof(Settings.AutoUpdateCheckedAt),
             // Made by the app for itself; a typed one would only break the server.
             nameof(Settings.SftpServerHostKey), nameof(Settings.FtpServerCertificate),
         };

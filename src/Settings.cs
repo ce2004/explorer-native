@@ -890,6 +890,17 @@ namespace ExplorerNative
         public bool StartWithWindows { get; set; } = true;
         public bool StartMinimised { get; set; } = false;
 
+        // ---------- Updates ----------
+        /// <summary>
+        /// Checks GitHub every 10 hours and installs a newer release by itself
+        /// (Conner, 7.4.0: on by default). Never while a file operation runs: it
+        /// waits until they are done.
+        /// </summary>
+        public bool AutoUpdate { get; set; } = true;
+
+        /// <summary>When the automatic update last asked GitHub, in UTC ticks.</summary>
+        public long AutoUpdateCheckedAt { get; set; }
+
         // ---------- Shell integration ----------
         /// <summary>"Open in Explorer Native" on folders and drives.</summary>
         public bool RegisterContextMenu { get; set; } = false;
@@ -1457,6 +1468,8 @@ namespace ExplorerNative
 
             // A date in the future would outrank every release for good.
             FoldersTakenAt = Math.Clamp(FoldersTakenAt, 0, DateTime.UtcNow.Ticks);
+            // A date in the future would hold automatic updates back for good.
+            AutoUpdateCheckedAt = Math.Clamp(AutoUpdateCheckedAt, 0, DateTime.UtcNow.Ticks);
             if (!Enum.IsDefined(FolderSizes)) FolderSizes = FolderSizeMode.OnDemand;
 
             // Used as a list index by the Compress dialog, which threw on a
@@ -1686,7 +1699,7 @@ namespace ExplorerNative
         /// </summary>
         internal static readonly string[] ThisPcOnly =
         {
-            nameof(RegisteredExePath), nameof(FoldersTakenAt),
+            nameof(RegisteredExePath), nameof(FoldersTakenAt), nameof(AutoUpdateCheckedAt),
             nameof(WindowX), nameof(WindowY), nameof(WindowWidth), nameof(WindowHeight),
             nameof(LastFolder), nameof(LastFolderTab2), nameof(ActiveTab),
             nameof(FocusedPathTab1), nameof(FocusedPathTab2), nameof(AudioLastPath),

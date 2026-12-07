@@ -494,6 +494,8 @@ namespace ExplorerNative
             ReplaceWhileRunning();
             SweepTests();
             WhatIsInstalledTests();
+            DownloadNameTests();
+            AutoUpdateTests();
             ShapeTests();
         }
 
@@ -523,6 +525,47 @@ namespace ExplorerNative
                     string.Join(", ", multi));
             }
             finally { Cleanup(dir); }
+        }
+
+        /// <summary>
+        /// 7.4.0: a release download is ExplorerNative-arm64.exe, not
+        /// ExplorerNative.exe, and the install found nothing to copy ("The
+        /// executable was not copied"). The running exe goes in under the
+        /// registered name whatever it is called.
+        /// </summary>
+        private static void DownloadNameTests()
+        {
+            var dir = NewDir();
+            try
+            {
+                var download = Path.Combine(dir, "ExplorerNative-arm64.exe");
+                File.WriteAllText(download, "build");
+                File.WriteAllText(Path.Combine(dir, "notes.txt"), "notes");
+
+                var files = AppInstall.FilesToInstall(dir, download);
+                Equal("a downloaded copy installs the executable it is running from",
+                    "ExplorerNative-arm64.exe", string.Join(", ", files.Select(Path.GetFileName)));
+                Equal("under the name the registry points at",
+                    "ExplorerNative.exe", AppInstall.InstalledName(download));
+                Equal("other files keep their names", "Concentus.dll",
+                    AppInstall.InstalledName(Path.Combine(dir, "Concentus.dll")));
+                Check("an executable somewhere else is not taken",
+                    AppInstall.FilesToInstall(dir, Path.Combine(Path.GetTempPath(), "ExplorerNative-x64.exe")).Count == 0);
+            }
+            finally { Cleanup(dir); }
+        }
+
+        /// <summary>7.4.0: the automatic update is due every 10 hours, and on by default.</summary>
+        private static void AutoUpdateTests()
+        {
+            long now = DateTime.UtcNow.Ticks;
+            Check("automatic updates are on by default", new Settings().AutoUpdate);
+            Check("never checked is due", Updater.AutoUpdateDue(0, now));
+            Check("checked nine hours ago is not due", !Updater.AutoUpdateDue(now - TimeSpan.FromHours(9).Ticks, now));
+            Check("checked ten hours ago is due", Updater.AutoUpdateDue(now - TimeSpan.FromHours(10).Ticks, now));
+            Check("a stamp from the future is due, not held back for good",
+                Updater.AutoUpdateDue(now + TimeSpan.FromDays(3).Ticks, now));
+            Check("the check time stays on this PC", Settings.ThisPcOnly.Contains(nameof(Settings.AutoUpdateCheckedAt)));
         }
 
         /// <summary>Nothing is holding it: one copy, nothing left behind.</summary>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -181,6 +182,125 @@ namespace ExplorerNative
                 PrepareForRetry(exact);
                 Directory.Delete(exact, recursive: true);
             }
+        }
+
+        /// <summary>
+        /// Whether a path is on a network share: a mapped letter (N:) or a
+        /// \\server\share path. Such a share has no Recycle Bin.
+        /// </summary>
+        internal static bool IsNetworkPath(string path)
+        {
+            try
+            {
+                if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return true;
+                if (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal))
+                    path = path[4..];
+                var root = Path.GetPathRoot(path);
+                if (string.IsNullOrEmpty(root)) return false;
+                if (root.StartsWith(@"\\", StringComparison.Ordinal)) return true;
+                return new DriveInfo(root).DriveType == DriveType.Network;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>How many deletes are in flight at once on a share.</summary>
+        internal const int NetworkDeletesAtOnce = 32;
+
+        /// <summary>
+        /// Deletes every path permanently, many requests at once (7.4.0). On a
+        /// share each delete is a round trip to the server, measured at about a
+        /// quarter of a second on this PC's N: drive, so 180 small files took 40
+        /// to 48 s one after another (the shell or Directory.Delete alike) and
+        /// 2.1 s with 32 in flight. The tree is walked once, every file goes in
+        /// parallel, then the folders deepest first. Links are removed as links
+        /// and never followed; read-only is cleared only when a delete is
+        /// refused. Whatever is still there afterwards goes once more through
+        /// <see cref="DeletePermanently"/>, which gives the real reason if it
+        /// fails. Returns how many of <paramref name="paths"/> went.
+        /// </summary>
+        public static int DeleteManyInParallel(IReadOnlyList<string> paths, List<string> errors)
+        {
+            var files = new List<string>();
+            var links = new List<string>();
+            var folders = new List<(string Path, int Depth)>();
+
+            var options = new EnumerationOptions
+            {
+                AttributesToSkip = 0,
+                IgnoreInaccessible = true,
+                RecurseSubdirectories = false,
+            };
+
+            foreach (var path in paths)
+            {
+                try
+                {
+                    var exact = Literal(path);
+                    var attributes = File.GetAttributes(exact);
+                    if ((attributes & FileAttributes.Directory) == 0) { files.Add(exact); continue; }
+                    if ((attributes & FileAttributes.ReparsePoint) != 0 && NameRules.IsLink(new DirectoryInfo(exact)))
+                    {
+                        links.Add(exact);
+                        continue;
+                    }
+
+                    var pending = new Stack<(string Path, int Depth)>();
+                    pending.Push((exact, 0));
+                    while (pending.Count > 0)
+                    {
+                        var (folder, depth) = pending.Pop();
+                        folders.Add((folder, depth));
+                        try
+                        {
+                            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options))
+                            {
+                                if ((entry.Attributes & FileAttributes.Directory) == 0) files.Add(entry.FullName);
+                                else if (NameRules.IsLink(entry)) links.Add(entry.FullName);
+                                else pending.Push((entry.FullName, depth + 1));
+                            }
+                        }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                }
+                catch (Exception) { /* reported below, with its reason */ }
+            }
+
+            var parallel = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = NetworkDeletesAtOnce };
+            System.Threading.Tasks.Parallel.ForEach(files, parallel, file =>
+                Forcing(file, () => File.Delete(file)));
+            System.Threading.Tasks.Parallel.ForEach(links, parallel, link =>
+                Forcing(link, () => Directory.Delete(link, recursive: false)));
+            foreach (var level in folders.GroupBy(f => f.Depth).OrderByDescending(g => g.Key))
+                System.Threading.Tasks.Parallel.ForEach(level, parallel, folder =>
+                    Forcing(folder.Path, () => Directory.Delete(folder.Path, recursive: false)));
+
+            int done = 0;
+            foreach (var path in paths)
+            {
+                var exact = Literal(path);
+                if (!File.Exists(exact) && !Directory.Exists(exact)) { done++; continue; }
+                try { DeletePermanently(path); done++; }
+                catch (Exception ex) { errors.Add($"{Path.GetFileName(path)}: {ex.Message}"); }
+            }
+            return done;
+        }
+
+        /// <summary>One delete; refused, the read-only flag comes off and it is tried once more. Best effort.</summary>
+        private static void Forcing(string path, Action delete)
+        {
+            try { delete(); return; }
+            catch (UnauthorizedAccessException) { }
+            catch { return; }
+
+            try
+            {
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReadOnly) == 0) return;
+                File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                delete();
+            }
+            catch { }
         }
 
         private static string Literal(string path)

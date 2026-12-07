@@ -2244,6 +2244,8 @@ namespace ExplorerNative
 
             AddCheck(panel, "Start with Windows", _working.StartWithWindows, v => _working.StartWithWindows = v);
             AddCheck(panel, "Start minimised to the tray", _working.StartMinimised, v => _working.StartMinimised = v);
+            AddCheck(panel, "Update automatically (checks every 10 hours, never during a file operation)",
+                _working.AutoUpdate, v => _working.AutoUpdate = v);
 
             AddCheck(panel, "Add \"Open in Explorer Native\" to the Windows menu for folders and drives",
                 _working.RegisterContextMenu, v => _working.RegisterContextMenu = v);

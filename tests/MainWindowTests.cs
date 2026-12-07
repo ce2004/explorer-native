@@ -867,7 +867,16 @@ namespace ExplorerNative
             Equal("a place follows Drive to the letter it got", @"H:\Music\a.flac",
                 NavigationHistory.RebaseOnLetter(@"G:\Music\a.flac", "H") ?? "");
 
+            Equal("Backspace while the parent is still being opened steps up from the parent, so no press is lost",
+                @"N:\code", NavigationHistory.StepUpFrom(@"N:\code\app\obj", @"N:\code", stillGoing: true));
+            Equal("once there, it steps up from the folder on screen",
+                @"N:\code\app", NavigationHistory.StepUpFrom(@"N:\code\app", @"N:\code\app\obj", stillGoing: false));
+            Equal("with nowhere recorded, the folder on screen",
+                @"N:\code\app", NavigationHistory.StepUpFrom(@"N:\code\app", "", stillGoing: true));
+
             var main = Source("MainForm.cs");
+            Check("Backspace steps up from where the pane is heading",
+                Body(main, "private void GoUp()").Contains("StepUpFrom(", StringComparison.Ordinal));
             Check("startup keeps a Drive folder to wait for instead of probing it",
                 Body(main, "FirstExistingFolderAsync(params").Contains("WaitsForDrive(", StringComparison.Ordinal));
             Check("the mount takes a waiting tab to its Drive folder",
