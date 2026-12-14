@@ -44,6 +44,9 @@ Part of the Explorer Native notes for Claude; CLAUDE.md says when to read this f
 | DriveSync / DriveMonitor / DriveMonitorForm | Folder sync planner / engine / configurator. DriveMonitor is split by role (7.1.0): DriveMonitor.cs the core (pairs, the loop, SyncOneAsync, passes, state, Dispose) / .Watcher (watchers, own writes, change journal, when a pair is due) / .Planner (listing both sides, moves, preview, local scan) / .Transfers (ExecuteAsync, lanes, uploads, downloads, trash, free up space) / .DriveOnly |
 | PcChanges | Which PC folders changed: NTFS change journal, watcher fallback |
 | WavDecoder / WindowsToasts | WAV, Wave64, CAF, AU, VOC, AIFF-C ima4 sound Media Foundation refuses (ADPCM, 64-bit, IMA4, ALAC in CAF) / Windows notifications per message |
+| AppleMusicJobs / AppleMusicJobs.Run | Apple Music bulk jobs, 7.5.0: the commands and pure plans / the work, checked against Apple after every change |
+| AppleMusicLibrary / AppleMusicMatching | the client's bulk half (whole lists, batches, history) / same song in two spellings, and Csv |
+| MainForm.AppleMusicJobs | Shift+F10, Music tools |
 | AlacDecoder / TtaDecoder / Rewrap | Apple Lossless packets / TTA files / FLAC-in-Ogg and FLV audio rewrapped for Media Foundation |
 | SyncHistory / MemoryGiveBack | Per-pair history of what a sync did / handing freed memory back to Windows |
 | Connect{Server,Files,Uploads,Audio,Clipboard,Details} / WebAssets / TailscaleWeb | Web app API / embedded web\ / Tailscale Serve |

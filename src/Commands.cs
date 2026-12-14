@@ -44,7 +44,13 @@ namespace ExplorerNative
         /// Works on what is selected: paths given after the command are gone to
         /// and selected first.
         /// </param>
-        public sealed record Command(string Id, string Does, Action<string[]> Run, bool NeedsWindow, bool ActsOnItems);
+        /// <param name="Job">
+        /// A command that takes a while and answers when it has finished, not
+        /// when it has started: what it was given and where to say how far it
+        /// is, for the answer. It never runs on the UI thread.
+        /// </param>
+        public sealed record Command(string Id, string Does, Action<string[]> Run, bool NeedsWindow, bool ActsOnItems,
+            Func<string[], Action<string>, System.Threading.Tasks.Task<Answer>>? Job = null);
 
         private static readonly Dictionary<string, Command> _all = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -137,6 +143,12 @@ namespace ExplorerNative
                 _all[id] = new Command(id, does, run, window, items);
                 return true;
             }
+        }
+
+        /// <summary>Adds a command that answers when it has finished (see <see cref="Command"/>).</summary>
+        public static void RegisterJob(string id, string does, Func<string[], Action<string>, System.Threading.Tasks.Task<Answer>> job)
+        {
+            lock (_all) _all[id] = new Command(id, does, _ => { }, NeedsWindow: false, ActsOnItems: false, job);
         }
 
         /// <summary>A menu item, as it is made.</summary>
@@ -250,6 +262,27 @@ namespace ExplorerNative
                 File.Move(part, path!, overwrite: false);
             }
             catch (Exception ex) { Diag.Note(ex); }
+        }
+
+        /// <summary>Beside the answer while a job runs: how far it is, written again every few seconds, so the sender keeps waiting.</summary>
+        public static string WorkingPath(string reply) => reply + ".working";
+
+        /// <summary>How long the sender waits after the last sign of life from a job.</summary>
+        public const int WorkingSeconds = 60;
+
+        public static void WriteWorking(string? reply, string howFar)
+        {
+            if (!IsReplyPath(reply)) return;
+            // Missed when the sender is reading it at that moment; the next one is seconds away.
+            try { File.WriteAllText(WorkingPath(reply!), howFar, new UTF8Encoding(false)); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        public static void EndWorking(string? reply)
+        {
+            if (string.IsNullOrEmpty(reply)) return;
+            try { File.Delete(WorkingPath(reply)); } catch { }
         }
 
         // ------------------------------------------------ the command line

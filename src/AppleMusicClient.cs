@@ -51,7 +51,7 @@ namespace ExplorerNative
     /// Everything goes through GoogleNet's connection pool, like the rest of
     /// the app's online work.
     /// </summary>
-    internal sealed class AppleMusicClient
+    internal sealed partial class AppleMusicClient
     {
         private const string AmpApi = "https://amp-api.music.apple.com";
         private const string Home = "https://music.apple.com";
@@ -213,7 +213,7 @@ namespace ExplorerNative
                     case Answer.NotFound:
                         throw new AppleMusicException("Apple Music says that isn't there any more.") { NotFound = true };
                     case Answer.Failed:
-                        throw new AppleMusicException($"Apple Music answered with an error ({(int)resp.StatusCode}).");
+                        throw new AppleMusicException($"Apple Music answered with an error ({(int)resp.StatusCode}).") { Status = (int)resp.StatusCode };
                 }
                 // A change (PUT, DELETE, POST) is often answered with no body at all.
                 if (string.IsNullOrWhiteSpace(body)) return JsonDocument.Parse("{}");
@@ -662,6 +662,8 @@ namespace ExplorerNative
         public bool SignIn { get; }
         /// <summary>Apple answered 404. An empty playlist's tracks answer this too.</summary>
         public bool NotFound { get; init; }
+        /// <summary>The status Apple answered with, or 0 when no answer came.</summary>
+        public int Status { get; init; }
         public AppleMusicException(string message, bool signIn = false) : base(message) => SignIn = signIn;
     }
 

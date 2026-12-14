@@ -115,6 +115,9 @@ namespace ExplorerNative
                     "Apple Music isn't set up. Add your sign-in in Preferences, Apple Music.", signIn: true);
         }
 
+        /// <summary>The signed-in client, for AppleMusicJobs.</summary>
+        internal static AppleMusicClient ClientForJobs() => Client();
+
         /// <summary>The song or container a path stands for, or null.</summary>
         public static AppleMusicItem? ItemAt(string path)
         {
@@ -981,12 +984,7 @@ namespace ExplorerNative
             // A song goes in a playlist once (Conner, 4.1.1). One add per playlist
             // at a time, so a second press while the first is on its way waits for
             // it and is then refused, not sent twice.
-            SemaphoreSlim gate;
-            lock (Gate)
-            {
-                if (!PlaylistGates.TryGetValue(playlist.Id, out gate!))
-                    PlaylistGates[playlist.Id] = gate = new SemaphoreSlim(1, 1);
-            }
+            var gate = GateFor(playlist.Id);
             await gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
@@ -1026,13 +1024,43 @@ namespace ExplorerNative
             }
             finally { gate.Release(); }
 
+            ForgetPlaylist(playlist.Id);
+            return $"Added {item.Name} to {playlist.Name}";
+        }
+
+        /// <summary>One change to a playlist at a time, from the menu or a job (AppleMusicJobs).</summary>
+        internal static SemaphoreSlim GateFor(string playlistId)
+        {
+            lock (Gate)
+            {
+                if (!PlaylistGates.TryGetValue(playlistId, out var gate))
+                    PlaylistGates[playlistId] = gate = new SemaphoreSlim(1, 1);
+                return gate;
+            }
+        }
+
+        /// <summary>A playlist changed at Apple: it is asked for again next time it opens.</summary>
+        internal static void ForgetPlaylist(string playlistId)
+        {
             lock (Gate)
                 foreach (var key in Listings.Keys.ToList())
-                    if (Items.TryGetValue(key, out var shown) && shown.Kind == "playlist" && shown.Id == playlist.Id)
+                    if (Items.TryGetValue(key, out var shown) && shown.Kind == "playlist" && shown.Id == playlistId)
                     {
                         Listings.Remove(key); Fetched.Remove(key);
                     }
-            return $"Added {item.Name} to {playlist.Name}";
+        }
+
+        /// <summary>A playlist was deleted: out of the menu's list and the Playlists folder.</summary>
+        internal static void ForgetDeletedPlaylist(string playlistId)
+        {
+            ForgetPlaylist(playlistId);
+            lock (Gate)
+            {
+                // A new list, never the shared one changed in place (see CreatePlaylistAsync).
+                if (_playlists != null) _playlists = _playlists.Where(p => p.Id != playlistId).ToList();
+                Listings.Remove(Root + "\\Library\\Playlists");
+                Fetched.Remove(Root + "\\Library\\Playlists");
+            }
         }
 
         // ---- Go to album or artist, library, new playlist (Conner, 4.1.6) ----

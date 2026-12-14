@@ -2052,6 +2052,7 @@ namespace ExplorerNative
                 item.Visible = false;
                 _contextMenu.Items.Add(item);
             }
+            _contextMenu.Items.Add(BuildAppleToolsMenu());
             _contextMenu.Items.Add(new ToolStripSeparator());
             _contextCopyItem = AppleHidden(Item("&Copy", Keys.None, () => CopyToClipboard(false)));
             _contextMenu.Items.Add(_contextCopyItem);
@@ -3249,6 +3250,9 @@ namespace ExplorerNative
 
         /// <summary>How many transfers have a window open. Named for the sentence it ends up in.</summary>
         public int RunningTransfers { get; private set; }
+
+        /// <summary>What ending the process would cut off: file operations, and an Apple Music job (from the menu or the command line).</summary>
+        private int WorkRunning => RunningTransfers + (AppleMusicJobs.Current != null ? 1 : 0);
 
         /// <summary>
         /// One-shot, and only running while something is waiting: see
@@ -7335,6 +7339,7 @@ namespace ExplorerNative
             bool inApple = AppleMusic.Is(Active.CurrentPath);
             _appleShuffleItem.Visible = _appleRepeatItem.Visible = _appleUpNextItem.Visible = inApple;
             _appleUpNextItem.Visible = inApple && AppleMusicPlayer.IsActive;
+            ShowAppleTools(inApple);
             _appleShuffleItem.Checked = AppleMusicPlayer.Shuffle;
             var repeat = AppleMusicPlayer.Repeat;
             _appleRepeatItem.Text = repeat switch
@@ -12549,7 +12554,7 @@ namespace ExplorerNative
             // Only for a close somebody actually asked for. A shutdown or a task
             // manager is not a question anybody is there to answer, and a dialog
             // nobody can see is a process that will not exit.
-            bool abandoning = RunningTransfers > 0;
+            bool abandoning = WorkRunning > 0;
             if (!_forceClosing && e.CloseReason == CloseReason.UserClosing &&
                 !ConfirmAbandonTransfers("Close"))
             {
@@ -12601,9 +12606,9 @@ namespace ExplorerNative
         public bool ConfirmCarryOn(string verb)
         {
             // A paste still at its conflict check is not counted as running yet, but it is about to be.
-            if (IsDisposed || (RunningTransfers <= 0 && _carryable.Count == 0)) { _carryOnAgreed = null; return true; }
+            if (IsDisposed || (WorkRunning <= 0 && _carryable.Count == 0)) { _carryOnAgreed = null; return true; }
             int carry = _carryable.Count;
-            int other = Math.Max(0, RunningTransfers - carry);
+            int other = Math.Max(0, WorkRunning - carry);
             // Nothing new since the answer.
             if (_carryOnAgreed != null && _carryable.Keys.All(_carryOnAgreed.Contains) && other <= _carryOnAgreedOthers) return true;
             if (carry == 0) return ConfirmAbandonTransfers(verb);
@@ -12855,12 +12860,14 @@ namespace ExplorerNative
         /// </summary>
         public bool ConfirmAbandonTransfers(string verb)
         {
-            if (IsDisposed || RunningTransfers <= 0) return true;
+            if (IsDisposed || WorkRunning <= 0) return true;
 
             // Copies, moves, deletes and archives all count here, so the words cover all of them.
-            var question = RunningTransfers == 1
+            var question = RunningTransfers == 0
+                ? $"An Apple Music export, copy or clean-up is still running. {verb} anyway and stop it where it is?"
+                : WorkRunning == 1
                 ? $"A file operation is still running. {verb} anyway and abandon it?"
-                : $"{RunningTransfers} file operations are still running. {verb} anyway and abandon them?";
+                : $"{WorkRunning} file operations are still running. {verb} anyway and abandon them?";
 
             if (MessageBox.Show(this, question, "Still working",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)

@@ -35,6 +35,7 @@ namespace ExplorerNative
             Wiring(check);
 
             AppleMusic.ResetForTests();
+            await AppleMusicJobsTests.RunAll(check, equal);
         }
 
         /// <summary>

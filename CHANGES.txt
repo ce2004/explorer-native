@@ -1,3 +1,12 @@
+7.5.0
+New: Music tools, on Shift+F10 in Apple Music. On one of your playlists it can export the playlist to a CSV file, copy its songs to another playlist, compare it with another playlist, add songs from a file, find duplicates, remove duplicates, and change music videos for the songs. Anywhere in Apple Music it can export your library, your favorites, the list of your playlists, and your listening history with every year of Replay.
+New: copying skips the songs that are already there. Adding from a file takes a list of titles and artists, a Spotify export from Exportify, or Apple catalog ids, and writes a report saying what was matched, not found, or had more than one possible match.
+New: Remove duplicates takes only the extra copies of a song and always leaves one. It reads the playlist again after every step and stops if anything is not as expected.
+New: anything that changes a playlist first says what it would do and asks. Every change is written down in a file, and the number of rows before and after is said at the end. Favorites are never changed.
+New: Undo last playlist change, in Music tools, or ExplorerNative --do apple-undo. It takes out the songs the last change added and puts back the ones it removed, at the end of the playlist. Do it again to undo the change before that.
+New: you can delete one of your playlists from Music tools. It asks first, with No as the default, and saves a list of the songs. The songs stay in your library.
+New: all of these are commands too, such as ExplorerNative --do apple-copy-playlist "Road trip" "Everything" --dry-run. They print how far they are and wait until they finish. Ctrl+C or ExplorerNative --do apple-cancel stops one safely. ExplorerNative --commands lists them.
+
 7.4.0
 New: automatic updates. Explorer Native checks for a new version every 10 hours and installs it by itself, then restarts where you were. It never updates while a file operation is running, such as a copy, move, delete, compress, extract or convert, or while files are still going up to Google Drive; it waits until they finish. It is on by default. To turn it off, untick "Update automatically" in Preferences, Integration.
 Bug fixed: if you ran a downloaded copy, such as ExplorerNative-arm64.exe, and turned on opening every folder in Explorer Native, it said "Could not install a permanent copy, so folders will open this build instead. Rebuilding the project will break that. The executable was not copied." Now it installs itself whatever the file is called.

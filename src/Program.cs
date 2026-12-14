@@ -999,7 +999,7 @@ namespace ExplorerNative
         private static int SendCommand(string name, string[] arguments)
         {
             // Paths as the running copy will read them: it is not in this folder.
-            var given = arguments.Select(a =>
+            var given = AppleMusicJobs.ForSending(name, arguments) ?? arguments.Select(a =>
             {
                 try
                 {
@@ -1034,16 +1034,47 @@ namespace ExplorerNative
 
             string? answer = null;
             var until = DateTime.UtcNow.AddSeconds(30);
+            var working = Commands.WorkingPath(reply);
+            string howFar = "";
+            var sayAgain = DateTime.MinValue;
+            bool job = false;
+            if (AppleMusicJobs.Find(name) != null)
+            {
+                // Ctrl+C stops the job in the running copy, and what it got done is still printed.
+                try
+                {
+                    Console.CancelKeyPress += (_, e) =>
+                    {
+                        if (!job) return;
+                        e.Cancel = true;
+                        SingleInstance.SendToRunningInstance(Commands.Encode(AppleMusicJobs.CancelName, Array.Empty<string>(), null));
+                    };
+                }
+                catch (Exception ex) { Diag.Note(ex); }
+            }
             while (DateTime.UtcNow < until)
             {
                 try
                 {
                     if (File.Exists(reply)) { answer = File.ReadAllText(reply); break; }
+                    if (File.Exists(working))
+                    {
+                        // A job: waited for as long as it says it is still going.
+                        job = true;
+                        until = File.GetLastWriteTimeUtc(working).AddSeconds(Commands.WorkingSeconds);
+                        if (_console && DateTime.UtcNow >= sayAgain && File.ReadAllText(working) is { Length: > 0 } now && now != howFar)
+                        {
+                            howFar = now;
+                            sayAgain = DateTime.UtcNow.AddSeconds(5);
+                            Console.Error.WriteLine(now);
+                        }
+                    }
                 }
                 catch { }
                 Thread.Sleep(50);
             }
             try { File.Delete(reply); } catch { }
+            Commands.EndWorking(reply);
 
             if (answer == null)
             {

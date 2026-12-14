@@ -449,6 +449,7 @@ namespace ExplorerNative
         {
             if (_form is { IsDisposed: false } form && form.BusyForUpdate) return true;
             if (ProgressForm.Running.Count > 0) return true;
+            if (AppleMusicJobs.Current != null) return true;
             if (_drive.UploadNames.Count > 0) return true;
             if (AudioEditorForm.AnyUnsavedOrSaving) return true;
             if (_audioDialogOpen || _askingAppleSignIn) return true;
@@ -2962,6 +2963,19 @@ namespace ExplorerNative
                 given => { if (given.Length > 0) PlayAudioFile(given[0]); }, window: false);
             Commands.Register("repeat", "Apple Music: change repeat between off, all and this song",
                 _ => CycleAppleRepeat(), window: false);
+            foreach (var each in AppleMusicJobs.All)
+            {
+                var job = each;
+                Commands.RegisterJob(job.Name, $"{job.Does}: {job.Name} {job.Usage}", async (given, progress) =>
+                {
+                    var outcome = await AppleMusicJobs.RunAsync(job.Name, given, progress).ConfigureAwait(false);
+                    return new Commands.Answer(outcome.Whole, refused: outcome.Failed);
+                });
+            }
+            Commands.Register(AppleMusicJobs.CancelName, "Apple Music: stop the export, copy or clean-up that is running, at its next safe place", _ =>
+                throw (AppleMusicJobs.Cancel()
+                    ? new Commands.Answer("Stopping. It finishes the step it is on and says what was done.")
+                    : new Commands.Answer("Nothing from Apple Music is running to stop.", refused: true)), window: false);
         }
 
         /// <summary>
@@ -2973,11 +2987,42 @@ namespace ExplorerNative
         private void RunCommand(string request)
         {
             if (!Commands.TryDecode(request, out var name, out var given, out var reply)) return;
+            if (Commands.Find(name) is { Job: not null } job)
+            {
+                // Made for the question Quit asks while a job runs; not shown.
+                if (_form == null || _form.IsDisposed) _form = new MainForm(_settings) { Drive = _drive };
+                _ = RunJobAsync(job, given, reply);
+                return;
+            }
             string answer;
             try { answer = RunCommand(name, given); }
             catch (Commands.Answer said) { answer = said.Refused ? said.Message : Commands.SaidMark + said.Message; }
             catch (Exception ex) { answer = $"{name} failed: {ex.Message}"; }
             Commands.WriteReply(reply, answer);
+        }
+
+        /// <summary>
+        /// A command that answers when it has finished. Until then a file beside
+        /// the answer says how far it is every few seconds, and the sender waits
+        /// for as long as that goes on.
+        /// </summary>
+        private static async System.Threading.Tasks.Task RunJobAsync(Commands.Command command, string[] given, string? reply)
+        {
+            string answer;
+            string howFar = "";
+            Commands.WriteWorking(reply, howFar);
+            using (new System.Threading.Timer(_ => Commands.WriteWorking(reply, System.Threading.Volatile.Read(ref howFar)), null, 3000, 3000))
+            {
+                try
+                {
+                    var said = await System.Threading.Tasks.Task.Run(() => command.Job!(given, s => System.Threading.Volatile.Write(ref howFar, s))).ConfigureAwait(false);
+                    answer = said.Refused ? said.Message : Commands.SaidMark + said.Message;
+                }
+                catch (AppleMusicException ex) { answer = ex.Message; }
+                catch (Exception ex) { Diag.Note(ex); answer = $"{command.Id} failed: {ex.Message}"; }
+            }
+            Commands.WriteReply(reply, answer);
+            Commands.EndWorking(reply);
         }
 
         private string RunCommand(string name, string[] given)

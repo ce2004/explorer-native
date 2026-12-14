@@ -147,6 +147,32 @@ Up next: the songs to come, which you can move with Alt+Up and Alt+Down, take
 out with Delete, play with Enter, or clear. Enter on a station starts playing
 it.
 
+Music tools, on Shift+F10 in Apple Music, works on whole playlists: export to
+CSV, copy to another playlist without repeats, compare two, add songs from a
+file, find and remove duplicates, and change music videos for the songs. It
+also exports your library, favorites, playlists and listening history. What
+changes a playlist tells you what it would do and asks first, and writes down
+every change in %APPDATA%\ExplorerNative\Apple Music changes.
+
+The same from a command line, with a playlist's name or id:
+ExplorerNative --do apple-list-playlists
+ExplorerNative --do apple-export-playlist "Road trip" trip.csv
+ExplorerNative --do apple-export-library library.csv
+ExplorerNative --do apple-export-favorites favorites.csv
+ExplorerNative --do apple-compare "Road trip" "Everything" missing.csv
+ExplorerNative --do apple-copy-playlist "Road trip" "Everything" --dry-run
+ExplorerNative --do apple-add-from-file "Road trip" songs.csv --dry-run
+ExplorerNative --do apple-find-duplicates "Road trip" duplicates.csv
+ExplorerNative --do apple-remove-duplicates "Road trip" --dry-run
+ExplorerNative --do apple-swap-videos "Road trip" --dry-run
+ExplorerNative --do apple-export-history history.csv
+ExplorerNative --do apple-undo --dry-run
+apple-undo undoes the last change, then the one before it, and so on. Give it
+a file from Apple Music changes to undo that one. Songs it puts back go to
+the end of the playlist.
+With --dry-run nothing is changed. Leave it off to do it. The exit code is 0
+when all of it worked and 1 when any of it did not.
+
 Next track and Previous track have no keys until you choose them in
 Preferences, Audio, Configure keyboard shortcuts. In Apple Music they move
 through the song's list; for your own files, through the audio files in the
