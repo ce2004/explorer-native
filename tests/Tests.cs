@@ -1410,8 +1410,12 @@ namespace ExplorerNative
                                   "Remove the sync first if you only want to delete it here."));
             Check("deletes on, deleting the PC side: the other copy goes to the Google Drive trash",
                 onText.EndsWith("If you delete it anyway, it is deleted on both sides: the other copy goes to the Google Drive trash."));
-            Check("deletes on, deleting the Drive side: the PC's copy is deleted for good",
-                SyncSafety.DeleteWarning(new[] { on }, deletingDriveSide: true).EndsWith("deleted for good, not into the Recycle Bin."));
+            // 7.5.3: it said "for good", while DeleteOtherSyncEnds has always recycled it.
+            Check("deletes on, deleting the Drive side: the PC's copy goes to the Recycle Bin",
+                SyncSafety.DeleteWarning(new[] { on }, deletingDriveSide: true).EndsWith("the copy on this PC goes to the Recycle Bin."));
+            Check("Shift+Delete or a network share: the warning says it is for good",
+                SyncSafety.DeleteWarning(new[] { on }, false, forGood: true).EndsWith("What you selected is permanently deleted. It does not go to the Recycle Bin.") &&
+                !onText.Contains("permanently", StringComparison.Ordinal));
             Check("deletes off: only this side is deleted",
                 SyncSafety.DeleteWarning(new[] { off }, false)
                     .EndsWith("If you delete it anyway, only this side is deleted; the other copy is kept."));
@@ -1463,6 +1467,9 @@ namespace ExplorerNative
             var main = SourceFile("MainForm.cs") ?? "";
             int remove = main.IndexOf("RemoveSyncPairs(touched.Select", StringComparison.Ordinal);
             int deleting = main.IndexOf("outcome = await TrashOnDrive(paths);", StringComparison.Ordinal);
+            int noBin = main.IndexOf("noBinRoot = SafePathRoot(shared)", StringComparison.Ordinal);
+            int warned = main.IndexOf("forGood: permanent && !onDrive", StringComparison.Ordinal);
+            Check("a share with no Recycle Bin is known before the sync warning is shown", noBin > 0 && warned > noBin);
             Check("Delete and Shift+Delete both ask, and the pair goes before any file does",
                 remove > 0 && deleting > remove);
         }

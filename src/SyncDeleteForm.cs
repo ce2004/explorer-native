@@ -31,7 +31,7 @@ namespace ExplorerNative
 
         public SyncDeleteChoice Choice { get; private set; } = SyncDeleteChoice.Cancel;
 
-        public SyncDeleteForm(IReadOnlyList<DriveSyncPair> pairs, bool driveSide)
+        public SyncDeleteForm(IReadOnlyList<DriveSyncPair> pairs, bool driveSide, bool forGood = false)
         {
             Text = pairs.Count == 1 ? "Folder is synced" : "Folders are synced";
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -45,7 +45,7 @@ namespace ExplorerNative
 
             var message = new TextBox
             {
-                Text = SyncSafety.DeleteWarning(pairs, driveSide).Replace("\n", "\r\n"),
+                Text = SyncSafety.DeleteWarning(pairs, driveSide, forGood).Replace("\n", "\r\n"),
                 ReadOnly = true,
                 Multiline = true,
                 ScrollBars = ScrollBars.Vertical,

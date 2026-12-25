@@ -1005,8 +1005,11 @@ namespace ExplorerNative
         /// <summary>
         /// The warning before a folder that is part of sync pairs is deleted
         /// in Explorer Native. One paragraph per pair, then the buttons do the rest.
+        /// <paramref name="forGood"/>: what is selected skips the Recycle Bin
+        /// (Shift+Delete, or a network share, which has none). This warning is
+        /// the only question asked, so it has to say so (7.5.3).
         /// </summary>
-        public static string DeleteWarning(IReadOnlyList<DriveSyncPair> pairs, bool deletingDriveSide)
+        public static string DeleteWarning(IReadOnlyList<DriveSyncPair> pairs, bool deletingDriveSide, bool forGood = false)
         {
             var text = new System.Text.StringBuilder();
             foreach (var pair in pairs)
@@ -1016,11 +1019,12 @@ namespace ExplorerNative
                     .Append("Remove the sync first if you only want to delete it here. ");
                 if (pair.CopyDeletes)
                     text.Append("If you delete it anyway, it is deleted on both sides: ")
-                        .Append(deletingDriveSide ? "the copy on this PC is deleted for good, not into the Recycle Bin." : "the other copy goes to the Google Drive trash.");
+                        .Append(deletingDriveSide ? "the copy on this PC goes to the Recycle Bin." : "the other copy goes to the Google Drive trash.");
                 else
                     text.Append("If you delete it anyway, only this side is deleted; the other copy is kept.");
                 text.Append("\n\n");
             }
+            if (forGood) text.Append("What you selected is permanently deleted. It does not go to the Recycle Bin.");
             return text.ToString().TrimEnd();
         }
     }

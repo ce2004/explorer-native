@@ -168,6 +168,30 @@ namespace ExplorerNative
                 CarryOnTransfers.Save(new[] { new CarryOnTransfers.Job(CarryOnTransfers.Kind.Copy, new[] { @"C:\a" }, @"D:\b") },
                     DateTime.UtcNow - TimeSpan.FromHours(2));
                 check("carry on: an old note is ignored", CarryOnTransfers.Take().Count == 0, null);
+
+                // 7.5.3: "Backup." asked about as it stands is "Backup".
+                var dotted = Path.Combine(dir, "Dest.");
+                var from = Path.Combine(dir, "From.");
+                Directory.CreateDirectory(NameRules.ExactPath(dotted));
+                Directory.CreateDirectory(NameRules.ExactPath(from));
+                var song = Path.Combine(from, "a.txt");
+                File.WriteAllText(NameRules.ExactPath(song), "x");
+                Directory.CreateDirectory(Path.Combine(dir, "Other"));
+                try
+                {
+                    var (ready, present) = CarryOnTransfers.LookForCarryOn(new CarryOnTransfers.Job(
+                        CarryOnTransfers.Kind.Copy, new[] { song, Path.Combine(from, "gone.txt") }, dotted));
+                    check("carry on: folders whose names end in a dot are found", ready && present.Length == 1 && present[0] == song,
+                        $"{ready} {present.Length}");
+                    var (wrong, _) = CarryOnTransfers.LookForCarryOn(new CarryOnTransfers.Job(
+                        CarryOnTransfers.Kind.Copy, new[] { song }, Path.Combine(dir, "Other.")));
+                    check("carry on: the folder without the dot is not taken for it", !wrong, null);
+                }
+                finally
+                {
+                    Directory.Delete(NameRules.ExactPath(dotted), true);
+                    Directory.Delete(NameRules.ExactPath(from), true);
+                }
             }
             finally
             {

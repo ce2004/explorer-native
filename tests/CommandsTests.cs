@@ -119,6 +119,15 @@ namespace ExplorerNative
             var tray = Source("TrayApplicationContext.cs");
             var program = Source("Program.cs");
 
+            // 7.5.3: "--do delete D:\" opened D and deleted the first folder in it.
+            equal("commands: a file is selected in its folder", @"D:\Music", Commands.FolderToSelectIn(@"D:\Music\a.flac", "::drives") ?? "null");
+            equal("commands: a top folder is selected in its drive", @"D:\", Commands.FolderToSelectIn(@"D:\Music\", "::drives") ?? "null");
+            equal("commands: a whole drive is selected in the drive list, never opened", "::drives", Commands.FolderToSelectIn(@"D:\", "::drives") ?? "null");
+            equal("commands: a whole share is a row nowhere", "null", Commands.FolderToSelectIn(@"\\server\share", "::drives") ?? "null");
+            var selecting = Regex.Match(main, @"Task<bool> SelectFromOutside\(.*?\n        \}", RegexOptions.Singleline).Value;
+            check("commands: nothing selected, nothing run", selecting.Contains("Commands.FolderToSelectIn(paths[0], DrivesPath)") &&
+                !selecting.Contains("NavigateAsync(paths[0])") && !selecting.Contains("return !IsDisposed"), null);
+
             var item = Regex.Match(main, @"private static ToolStripMenuItem Item\(string text, Keys shortcut, Action action\)\s*\{(.*?)\n        \}", RegexOptions.Singleline);
             check("commands: every menu item made with Item is a command, with nothing else to do",
                 item.Success && item.Groups[1].Value.Contains("Commands.RegisterMenu(text, action)"), null);

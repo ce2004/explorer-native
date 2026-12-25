@@ -1,3 +1,13 @@
+7.5.3
+Bug fixed: if you ran a command on a whole drive from the command line, like ExplorerNative --do delete D:\, it opened the drive and ran on the first thing in it, so your first folder could be deleted. Now the drive itself is selected, and delete refuses it.
+Bug fixed: if a copy, move or conversion was meant to carry on after an update or restart, and a folder's name ended in a dot (like "Backup."), it waited five minutes and gave up. Now it carries on.
+Bug fixed: if a USB drive's folder was open when you chose Safely remove, Windows could still say the drive was in use. Now Explorer Native lets go of it first.
+Bug fixed: if you deleted a synced folder that is on a network share, or used Shift+Delete on any synced folder, the warning did not say it would be deleted permanently. Now it does.
+Bug fixed: if you deleted the Google Drive side of a synced folder, the warning said the copy on your PC would be deleted for good. It goes to the Recycle Bin, and now the warning says so.
+Bug fixed: if you asked for an AI description of a picture in a folder whose name ends in a dot, it said the picture wasn't there any more. Now it is described.
+Bug fixed: if Apple Music didn't answer while you were in search results, Escape stopped working on the results. Now it still takes you back to the folder.
+Change: moving around network drives is much quicker. Folders you have already been in open right away and are checked for changes quietly, and the folder you are on is read ahead, so Enter usually has nothing to wait for.
+
 7.5.2
 Bug fixed: if you moved a folder whose name ends in a dot (like "Backup.") to Google Drive while a folder without the dot ("Backup") was beside it, the files in the wrong folder were sent and then deleted from your PC. Now only the folder you chose is moved. The same goes for names that end in a space, and for files.
 Bug fixed: folder sync mixed up names like "Backup." and "Backup" on your PC. Now names ending in a dot or a space are left out, and it tells you which ones to rename.

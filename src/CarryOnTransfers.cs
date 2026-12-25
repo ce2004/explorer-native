@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace ExplorerNative
 {
@@ -97,6 +98,50 @@ namespace ExplorerNative
                 else leftOut = clashed;
             }
             return (runs, leftOut);
+        }
+
+        /// <summary>
+        /// Where a job's folders stand. Not ready: something gave no answer in
+        /// five seconds (a share waking up) or a source's own folder is not
+        /// there yet (a USB drive, the Drive letter), so wait rather than take
+        /// part of the selection for all of it. Ready: Present is what is still
+        /// to do; a source missing from a folder that is there has gone already.
+        /// </summary>
+        internal static (bool Ready, string[] Present) LookForCarryOn(Job job)
+        {
+            var notReady = (false, Array.Empty<string>());
+            if (AnswerOf(() => Directory.Exists(NameRules.ExactPath(job.Destination))) != true) return notReady;
+            var parents = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            var present = new List<string>();
+            foreach (var path in job.Paths)
+            {
+                // Exact: "Backup." asked about as it stands is "Backup" (7.5.3).
+                var exact = NameRules.ExactPath(path);
+                var here = AnswerOf(() => File.Exists(exact) || Directory.Exists(exact));
+                if (here == null) return notReady;
+                if (here == true) { present.Add(path); continue; }
+                var parent = Path.GetDirectoryName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrEmpty(parent)) return notReady;
+                if (!parents.TryGetValue(parent, out bool there))
+                {
+                    var answer = AnswerOf(() => Directory.Exists(NameRules.ExactPath(parent)));
+                    if (answer == null) return notReady;
+                    parents[parent] = there = answer.Value;
+                }
+                if (!there) return notReady;
+            }
+            return (true, present.ToArray());
+        }
+
+        /// <summary>Yes or no within five seconds, or null for no answer (a share that went to sleep answers nothing).</summary>
+        internal static bool? AnswerOf(Func<bool> ask)
+        {
+            try
+            {
+                var probe = Task.Run(ask);
+                return probe.Wait(5000) ? probe.Result : null;
+            }
+            catch { return null; }
         }
 
         /// <summary>Longer than a quit can take, short enough that nobody is surprised by it.</summary>

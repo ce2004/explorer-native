@@ -155,6 +155,20 @@ namespace ExplorerNative
         public static void RegisterMenu(string text, Action action) =>
             Register(IdFor(text), Plain(text), _ => action(), window: true, items: true);
 
+        /// <summary>
+        /// Where to go to select this path before a command runs on it: its
+        /// folder, or for a whole drive (and Apple Music itself) the drive list.
+        /// Null for a whole share, which is a row nowhere. A drive used to be
+        /// opened instead, and the command then ran on its first row: "delete
+        /// D:\" took the first folder on D (7.5.3).
+        /// </summary>
+        internal static string? FolderToSelectIn(string path, string drives)
+        {
+            var folder = Path.GetDirectoryName(path.TrimEnd('\\', '/'));
+            if (!string.IsNullOrEmpty(folder)) return folder;
+            return path.StartsWith(@"\\", StringComparison.Ordinal) ? null : drives;
+        }
+
         /// <summary>The window is being built again: its commands are made again with it.</summary>
         public static void ForgetWindow()
         {

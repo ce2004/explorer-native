@@ -511,6 +511,39 @@ namespace ExplorerNative
                 main.Contains("case DBT_DEVICEQUERYREMOVE:", StringComparison.Ordinal) &&
                 main.Contains("RegisterDeviceNotificationW", StringComparison.Ordinal));
 
+            // 7.5.3: stopped on a worker, the size watcher still held the folder
+            // when Windows looked, and the drive was "in use".
+            Check("the size watcher goes at once with the list's, not after the answer to Safely remove",
+                main.Contains("watcher.Disposed += (_, _) => sizes.Dispose();", StringComparison.Ordinal));
+
+            // 7.5.3
+            Check("Apple Music not answering leaves search results as results",
+                main.Contains("if (!shown && wasSearching && pane.NavigationId == mine && pane.CurrentPath == cameFrom)", StringComparison.Ordinal));
+            var kept = new ListingMemory<string>();
+            var rows = new List<string> { "a", "b" };
+            kept.Remember(@"N:\Music", rows, "", 1000);
+            rows.Clear();
+            var back = kept.Recall(@"n:\music", "", 2000);
+            Equal("a network folder comes back as it was, whatever the list on screen did since", "a,b", string.Join(",", back ?? new()));
+            back?.Clear();
+            Equal("and the caller's list is its own", "2", (kept.Recall(@"N:\Music", "", 2000)?.Count ?? 0).ToString());
+            Check("not with hidden files switched on since", kept.Recall(@"N:\Music", "h", 2000) == null);
+            Check("nor once it is old", kept.Recall(@"N:\Music", "", 1001 + ListingMemory<string>.GoodForMs) == null);
+            kept.Remember(@"N:\Music", new List<string>(), "", 3000);
+            Check("a folder that is empty now is forgotten, not shown full", kept.Recall(@"N:\Music", "", 3000) == null);
+            for (int i = 0; i <= ListingMemory<string>.MaxFolders; i++) kept.Remember(@"N:\" + i, new List<string> { "x" }, "", 4000 + i);
+            Equal("only so many folders are kept", ListingMemory<string>.MaxFolders.ToString(), kept.Count.ToString());
+            Check("and the oldest goes first", kept.Recall(@"N:\0", "", 5000) == null && kept.Recall(@"N:\1", "", 5000) != null);
+            int recalled = main.IndexOf("ShowRemembered(pane, full, preferPath", StringComparison.Ordinal);
+            int probed = main.IndexOf("ProbeDirectoryAsync(NameRules.ExactPath(full), NavigationProbeMs)", StringComparison.Ordinal);
+            Check("a remembered network folder is shown before the share is asked anything", recalled > 0 && probed > recalled);
+            Check("a network folder is read ahead after an arrow key, and after a jump or a landing",
+                main.Contains("            SchedulePrelist();", StringComparison.Ordinal) &&
+                main.Contains("{ SchedulePrefetch(); SchedulePrelist(); }", StringComparison.Ordinal));
+            Check("and read again quietly behind that", main.Contains("quiet || remembered, keepFocus || remembered", StringComparison.Ordinal));
+            Check("a picture is described by its exact path",
+                main.Contains("File.ReadAllBytesAsync(exact, token)", StringComparison.Ordinal));
+
             Check("a progressive load merges sorted batches instead of re-sorting on the UI thread",
                 main.Contains("_shown = ListSorting.MergeSorted(_shown, fresh, _order);", StringComparison.Ordinal) &&
                 !main.Contains("_form.SortLikeAFolder(new List<Entry>(_shown))", StringComparison.Ordinal));

@@ -41,6 +41,9 @@ namespace ExplorerNative
             /// <summary>Where we were in each folder this tab has visited.</summary>
             public readonly FolderPositionMemory Positions = new();
 
+            /// <summary>What folders on network drives held, to show them at once. See ListingMemory.</summary>
+            public readonly ListingMemory<Entry> Listings = new();
+
             /// <summary>Letters typed recently, for jump-to-name.</summary>
             public readonly TypeAheadBuffer TypeAhead = new();
 
@@ -2356,12 +2359,11 @@ namespace ExplorerNative
                 .Where(p => p.Length > 0).ToList();
             if (paths.Count == 0) return false;
 
-            var folder = Path.GetDirectoryName(paths[0].TrimEnd('\\'));
-            if (string.IsNullOrEmpty(folder))
+            var folder = Commands.FolderToSelectIn(paths[0], DrivesPath);
+            if (folder == null)
             {
-                // A drive or a top folder: gone to, with nothing to select in it.
-                await NavigateAsync(paths[0]);
-                return !IsDisposed;
+                Announce($"{paths[0]} is a whole share, which can't be selected", isError: true);
+                return false;
             }
 
             var pane = Active;
@@ -2374,7 +2376,7 @@ namespace ExplorerNative
                 if (wanted.Contains(pane.Entries[i].Path.TrimEnd('\\'))) rows.Add(i);
             if (rows.Count == 0)
             {
-                Announce($"{Path.GetFileName(paths[0].TrimEnd('\\'))} is not in {FolderDisplayName(folder)}", isError: true);
+                Announce($"{FolderDisplayName(paths[0])} is not in {FolderDisplayName(folder)}", isError: true);
                 return false;
             }
 
@@ -2927,7 +2929,16 @@ namespace ExplorerNative
             {
                 try
                 {
-                    return await ShowAppleMusicFolderAsync(pane, path, preferPath, cameFrom, mine, quiet, keepFocus);
+                    bool shown = await ShowAppleMusicFolderAsync(pane, path, preferPath, cameFrom, mine, quiet, keepFocus);
+
+                    // Apple did not answer, so the results are still on screen,
+                    // and still results: Escape and the watcher go by the term.
+                    if (!shown && wasSearching && pane.NavigationId == mine && pane.CurrentPath == cameFrom)
+                    {
+                        pane.SearchTerm = searchedFor;
+                        pane.SearchTruncated = searchTruncated;
+                    }
+                    return shown;
                 }
                 catch (Exception ex)
                 {
@@ -2992,6 +3003,13 @@ namespace ExplorerNative
                     NameRules.ExactPath(path) != path && Path.IsPathFullyQualified(path) ? path : Path.GetFullPath(path));
 
                 pane.Probing = mine;
+
+                // A folder on a network drive read a moment ago goes on screen
+                // now; everything below then happens behind it, and the listing
+                // corrects the rows silently.
+                bool remembered = !quiet && !keepFocus && pane.StaleRows &&
+                                  ShowRemembered(pane, full, preferPath ?? PreferredRowFor(pane, full, cameFrom));
+
                 var reachable = await ProbeDirectoryAsync(NameRules.ExactPath(full), NavigationProbeMs);
                 if (IsDisposed || pane.NavigationId != mine) return false;
 
@@ -3051,8 +3069,16 @@ namespace ExplorerNative
                 pane.Debounce.Clear();
 
                 bool arrived = await LoadEntriesAsync(
-                    pane, full, token, preferPath ?? PreferredRowFor(pane, full, cameFrom), quiet, keepFocus);
+                    pane, full, token, preferPath ?? PreferredRowFor(pane, full, cameFrom),
+                    quiet || remembered, keepFocus || remembered);
                 if (token.IsCancellationRequested || IsDisposed) return false;
+
+                // Refused now, but its rows are on screen: that is where we are.
+                if (!arrived && remembered)
+                {
+                    pane.Listings.Forget(full);
+                    return pane.NavigationId == mine;
+                }
 
                 // On the Drive letter the listing writes the placeholders itself,
                 // so what the watcher saw during it was our own doing.
@@ -3132,6 +3158,90 @@ namespace ExplorerNative
                 // leaves the flag to the one that overtook it.
                 if (pane.NavigationId == mine) { pane.StaleRows = false; pane.TypeAhead.Release(Environment.TickCount64); }
             }
+        }
+
+        /// <summary>Which files a listing holds, for <see cref="ListingMemory{T}"/>.</summary>
+        private string ListingView => (_settings.ShowHiddenFiles ? "h" : "") + (_settings.ShowSystemFiles ? "s" : "");
+
+        /// <summary>
+        /// Puts a network folder on screen from what it held last time, with the
+        /// cursor where it belongs and read out, and returns whether it did. Only
+        /// network folders are ever remembered, so nothing here asks about the path.
+        /// </summary>
+        private bool ShowRemembered(Pane pane, string full, string? landOn)
+        {
+            if (pane.Listings.Recall(full, ListingView, Environment.TickCount64) is not { } rows) return false;
+
+            BeginPaneWork(pane);   // calls off whatever was loading, so it can't land on top
+            pane.Searching = false;
+            pane.Archive = null;
+            pane.CurrentPath = full;
+            if (pane == Active) _pathLabel.Text = full;
+            UpdateTitle();
+
+            SetEntries(pane, SortLikeAFolder(rows, full), landOn);
+            pane.LastLoadedPath = full;
+            FocusListAndRow(pane, readRowAloud: true);
+            return true;
+        }
+
+        /// <summary>How long the cursor rests on a network folder before it is read ahead.</summary>
+        private const int PrelistSettleMilliseconds = 120;
+
+        /// <summary>A folder read this recently is not read ahead again.</summary>
+        private const long PrelistAgainMs = 30_000;
+
+        private System.Windows.Forms.Timer? _prelistTimer;
+        private CancellationTokenSource? _prelistCts;
+
+        /// <summary>
+        /// Reads the network folder under the cursor ahead of Enter, once the
+        /// cursor has stopped on it. One at a time: moving on calls it off.
+        /// </summary>
+        private void SchedulePrelist()
+        {
+            if (_suppressStatus > 0) return;
+            try { _prelistCts?.Cancel(); } catch { }
+
+            if (_prelistTimer == null)
+            {
+                _prelistTimer = new System.Windows.Forms.Timer { Interval = PrelistSettleMilliseconds };
+                _prelistTimer.Tick += (_, _) =>
+                {
+                    _prelistTimer!.Stop();
+                    var pane = Active;
+                    if (IsDisposed || !Visible || pane.CurrentPath == DrivesPath || pane.Archive != null) return;
+                    int index = CurrentIndex(pane);
+                    if (index < 0 || index >= pane.Entries.Count || !pane.Entries[index].IsDir) return;
+                    _prelistCts = new CancellationTokenSource();
+                    _ = PrelistAsync(pane, pane.Entries[index].Path, _prelistCts.Token);
+                };
+            }
+            _prelistTimer.Stop();
+            _prelistTimer.Start();
+        }
+
+        private bool _prelistBusy;
+
+        /// <summary>Reads a folder into the pane's memory if it is on a network drive. Says and shows nothing.</summary>
+        private async Task PrelistAsync(Pane pane, string? path, CancellationToken token)
+        {
+            // A share that has stopped answering holds one worker, never more.
+            if (_prelistBusy || string.IsNullOrEmpty(path) || AppleMusic.Is(path)) return;
+            var view = ListingView;
+            if (pane.Listings.Has(path, view, Environment.TickCount64, PrelistAgainMs)) return;
+
+            var drive = Drive;
+            _prelistBusy = true;
+            try
+            {
+                var rows = await Task.Run(() => drive?.Owns(path) == true || !ShellDelete.IsNetworkPath(path)
+                    ? null : EnumerateSorted(path, null, token), token);
+                if (rows != null && !IsDisposed && !token.IsCancellationRequested)
+                    pane.Listings.Remember(path, rows, view, Environment.TickCount64);
+            }
+            catch { }   // best effort: opening the folder says what is wrong with it
+            finally { _prelistBusy = false; }
         }
 
         /// <summary>
@@ -3434,9 +3544,12 @@ namespace ExplorerNative
 
                 // Sizes: a change at any depth (the list's own watcher sees only
                 // this folder's entries). Goes with the list's watcher. Not on the
-                // Drive letter, whose sizes come from Drive itself.
+                // Drive letter, whose sizes come from Drive itself. Disposed on
+                // the spot: the list's watcher is let go on a worker anyway,
+                // except when Windows asks to remove the drive, and then this
+                // handle has to be closed before the answer goes back.
                 if (removable && SizeWatcherFor(pane, path, Current) is { } sizes)
-                    watcher.Disposed += (_, _) => DisposeWatch(sizes, null);
+                    watcher.Disposed += (_, _) => sizes.Dispose();
 
                 return (watcher, removable ? RemovalWatch.TryRegister(window, path) : null);
             }
@@ -4519,8 +4632,11 @@ namespace ExplorerNative
                 // seconds for a big one, so it is always on a worker, and its
                 // pages are what fills the list.
                 var drive = Drive;
+                var view = ListingView;
+                bool onShare = false;
                 var producing = Task.Run(() =>
                 {
+                    onShare = drive?.Owns(path) != true && ShellDelete.IsNetworkPath(path);
                     if (drive != null)
                         drive.Populate(path, page =>
                         {
@@ -4535,6 +4651,14 @@ namespace ExplorerNative
                 }, token);
 
                 entries = await partial.RunUntil(producing);
+
+                // Kept for coming back, and the folder above read ahead for
+                // Backspace if it was never read (arrived by a favourite, Ctrl+L).
+                if (onShare && !token.IsCancellationRequested && !IsDisposed)
+                {
+                    pane.Listings.Remember(path, entries, view, Environment.TickCount64);
+                    _ = PrelistAsync(pane, SafeParent(path), token);
+                }
             }
             catch (OperationCanceledException) { return false; }
             catch (DirectoryNotFoundException)
@@ -7994,6 +8118,7 @@ namespace ExplorerNative
             PerfCounters.SelectionChange();
             ScheduleStatusUpdate();
             SchedulePrefetch();
+            SchedulePrelist();
             ScheduleDetails();
         }
 
@@ -8290,7 +8415,8 @@ namespace ExplorerNative
             // A jump is a choice of one row, even though the selection events it
             // raised were held off as bulk: typing a track's name and pressing
             // Enter should find it already warming, as arrowing to it does.
-            if (pane == Active) SchedulePrefetch();
+            // The same goes for the network folder it lands on.
+            if (pane == Active) { SchedulePrefetch(); SchedulePrelist(); }
         }
 
         private const int LVM_GETSELECTEDCOUNT = LVM_FIRST + 50;
@@ -11438,6 +11564,18 @@ namespace ExplorerNative
                     return;
                 }
 
+                // A network share has no Recycle Bin (7.4.0). The shell found that
+                // out by walking the whole tree over the network, asked whether to
+                // delete for good, then deleted one file at a time. Asked here
+                // instead, even with confirmation off, as the shell always did,
+                // and deleted for good many at a time.
+                string? noBinRoot = null;
+                if (!permanent && !onDrive && paths.FirstOrDefault(ShellDelete.IsNetworkPath) is { } shared)
+                {
+                    noBinRoot = SafePathRoot(shared)?.TrimEnd('\\') ?? "This network folder";
+                    permanent = true;
+                }
+
                 // A folder tied to a Google Drive sync pair is asked about first, in
                 // one dialog for every pair the selection touches. That dialog is the
                 // confirmation, so the ordinary one is not asked as well.
@@ -11448,7 +11586,8 @@ namespace ExplorerNative
                 var syncChoice = SyncDeleteChoice.Cancel;
                 if (touched.Count > 0)
                 {
-                    using (var ask = new SyncDeleteForm(touched.Select(t => t.Pair).ToList(), onDrive))
+                    using (var ask = new SyncDeleteForm(touched.Select(t => t.Pair).ToList(), onDrive,
+                        forGood: permanent && !onDrive))
                     {
                         ask.ShowDialog(this);
                         syncChoice = ask.Choice;
@@ -11465,18 +11604,6 @@ namespace ExplorerNative
                     // half the files gone and, with deletes on, copy those deletes to
                     // the other side.
                     RemoveSyncPairs(touched.Select(t => t.Pair.Id).ToHashSet());
-                }
-
-                // A network share has no Recycle Bin (7.4.0). The shell found that
-                // out by walking the whole tree over the network, asked whether to
-                // delete for good, then deleted one file at a time. Asked here
-                // instead, even with confirmation off, as the shell always did,
-                // and deleted for good many at a time.
-                string? noBinRoot = null;
-                if (!permanent && !onDrive && paths.FirstOrDefault(ShellDelete.IsNetworkPath) is { } shared)
-                {
-                    noBinRoot = SafePathRoot(shared)?.TrimEnd('\\') ?? "This network folder";
-                    permanent = true;
                 }
 
                 if ((_settings.ConfirmDelete || noBinRoot != null) && touched.Count == 0)
@@ -11749,10 +11876,11 @@ namespace ExplorerNative
                     }
                     : async token =>
                     {
-                        var info = new FileInfo(path);
+                        var exact = NameRules.ExactPath(path);
+                        var info = new FileInfo(exact);
                         if (!info.Exists) throw new AiException("The picture isn't there any more.");
                         if (info.Length > AiDescriber.LargestFile) throw new AiException("The picture is too big to describe.");
-                        return await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                        return await File.ReadAllBytesAsync(exact, token).ConfigureAwait(false);
                     };
 
                 var window = new AiDescriberForm(_settings, provider, _settings.AiKeyFor(provider).Trim(),
@@ -12729,48 +12857,6 @@ namespace ExplorerNative
             }
         }
 
-        /// <summary>
-        /// Where a job's folders stand. Not ready: something gave no answer in
-        /// five seconds (a share waking up) or a source's own folder is not
-        /// there yet (a USB drive, the Drive letter), so wait rather than take
-        /// part of the selection for all of it. Ready: Present is what is still
-        /// to do; a source missing from a folder that is there has gone already.
-        /// </summary>
-        private static (bool Ready, string[] Present) LookForCarryOn(CarryOnTransfers.Job job)
-        {
-            var notReady = (false, Array.Empty<string>());
-            if (AnswerOf(() => Directory.Exists(job.Destination)) != true) return notReady;
-            var parents = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            var present = new List<string>();
-            foreach (var path in job.Paths)
-            {
-                var here = AnswerOf(() => File.Exists(path) || Directory.Exists(path));
-                if (here == null) return notReady;
-                if (here == true) { present.Add(path); continue; }
-                var parent = Path.GetDirectoryName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                if (string.IsNullOrEmpty(parent)) return notReady;
-                if (!parents.TryGetValue(parent, out bool there))
-                {
-                    var answer = AnswerOf(() => Directory.Exists(parent));
-                    if (answer == null) return notReady;
-                    parents[parent] = there = answer.Value;
-                }
-                if (!there) return notReady;
-            }
-            return (true, present.ToArray());
-        }
-
-        /// <summary>Yes or no within five seconds, or null for no answer (a share that went to sleep answers nothing).</summary>
-        private static bool? AnswerOf(Func<bool> ask)
-        {
-            try
-            {
-                var probe = Task.Run(ask);
-                return probe.Wait(5000) ? probe.Result : null;
-            }
-            catch { return null; }
-        }
-
         private async Task CarryOnOneAsync(CarryOnTransfers.Job job)
         {
             try
@@ -12797,7 +12883,7 @@ namespace ExplorerNative
                         // Its folder answering is enough (on Google Drive that is
                         // the letter being back); which files are left is worked
                         // out from what is there.
-                        if (await Task.Run(() => AnswerOf(() => Directory.Exists(job.Destination))) == true)
+                        if (await Task.Run(() => CarryOnTransfers.AnswerOf(() => Directory.Exists(NameRules.ExactPath(job.Destination)))) == true)
                         {
                             if (IsDisposed) return;
                             await FinishConvertAsync(job);
@@ -12806,7 +12892,7 @@ namespace ExplorerNative
                     }
                     else
                     {
-                        var (ready, sources) = await Task.Run(() => LookForCarryOn(job));
+                        var (ready, sources) = await Task.Run(() => CarryOnTransfers.LookForCarryOn(job));
                         if (IsDisposed) return;
                         if (ready && sources.Length > 0)
                         {
@@ -12894,6 +12980,9 @@ namespace ExplorerNative
                 _statusTimer?.Dispose();
                 _prefetchTimer?.Stop();
                 _prefetchTimer?.Dispose();
+                _prelistTimer?.Stop();
+                _prelistTimer?.Dispose();
+                try { _prelistCts?.Cancel(); } catch { }
                 _tabAnnounceTimer?.Stop();
                 _tabAnnounceTimer?.Dispose();
             _emptyTimer?.Stop();
