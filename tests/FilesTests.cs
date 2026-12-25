@@ -2596,6 +2596,8 @@ namespace ExplorerNative
             await Guarded("fill gaps resume", FillGapsResumeTests);
             await Guarded("moving a link", TopLevelLinkMoveTests);
             await Guarded("names ending in a dot or space", TrailingDotTests);
+            await Guarded("names starting with a dash", LeadingDashTests);
+            await Guarded("a file another program is writing", OpenForWritingTests);
             await Guarded("a move within one volume", SameVolumeMoveTests);
             await Guarded("names in the progress window", UnrelatedNamesTests);
             await Guarded("a move into its own folder", MoveIntoOwnFolderTests);
@@ -2915,6 +2917,76 @@ namespace ExplorerNative
                 Check("dots: and not its sibling's",
                     !FileThere(Path.Combine(dst, "fold.", "plainfold.txt")) &&
                     !FolderThere(Path.Combine(dst, "fold")));
+            }
+            finally { Remove(root); }
+        }
+
+        /// <summary>
+        /// Robocopy reads a file name that starts with a dash as a switch: an
+        /// invalid one copied nothing of the whole selection, and a real one
+        /// ("-S") was left out with the paste called complete.
+        /// </summary>
+        private static async Task LeadingDashTests()
+        {
+            var root = NewDir("dash");
+            try
+            {
+                var src = Path.Combine(root, "src");
+                var dst = Path.Combine(root, "dst");
+                Directory.CreateDirectory(src);
+                Directory.CreateDirectory(dst);
+
+                var names = new[] { "- Intro.mp3", "-abc.mp4", "-S", "-MOV", "plain.txt" };
+                foreach (var name in names) File.WriteAllText(Path.Combine(src, name), "of " + name);
+                Directory.CreateDirectory(Path.Combine(src, "-folder"));
+                File.WriteAllText(Path.Combine(src, "-folder", "-in.txt"), "inside");
+
+                var copied = await RoboCopyEngine.RunAsync(
+                    names.Append("-folder").Select(n => Path.Combine(src, n)).ToArray(), dst, move: false, 4,
+                    PasteConflictPolicy.AutoRename, null, CancellationToken.None);
+                Check("dash: files whose names start with a dash are copied, with the rest of the selection",
+                    names.All(n => FileThere(Path.Combine(dst, n)) && Text(Path.Combine(dst, n)) == "of " + n) &&
+                    FileThere(Path.Combine(dst, "-folder", "-in.txt")) && copied.Failed == 0 && copied.Copied == 6,
+                    $"{copied.Copied} copied, {copied.Failed} failed: " + string.Join(" | ", copied.Errors));
+                Check("dash: and a copy leaves the originals", names.All(n => FileThere(Path.Combine(src, n))));
+
+                var gaps = await RoboCopyEngine.RunAsync(new[] { Path.Combine(src, "-abc.mp4") }, dst, move: false, 4,
+                    PasteConflictPolicy.FillGaps, null, CancellationToken.None);
+                Check("dash: Fill gaps leaves one that is there alone", gaps.Failed == 0 && gaps.Copied == 0,
+                    $"{gaps.Copied} copied, {gaps.Failed} failed: " + string.Join(" | ", gaps.Errors));
+            }
+            finally { Remove(root); }
+        }
+
+        /// <summary>
+        /// Robocopy and Windows both copy a file another program has open for
+        /// writing. The managed engine, which does every Replace and keep both,
+        /// refused it. A move still does, since it deletes the original.
+        /// </summary>
+        private static async Task OpenForWritingTests()
+        {
+            var root = NewDir("writing");
+            try
+            {
+                var src = Path.Combine(root, "src");
+                var dst = Path.Combine(root, "dst");
+                Directory.CreateDirectory(src);
+                Directory.CreateDirectory(dst);
+                var log = Path.Combine(src, "log.txt");
+                File.WriteAllText(log, "so far");
+                File.WriteAllText(Path.Combine(dst, "log.txt"), "old");
+
+                using (new FileStream(log, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var over = await RoboCopyEngine.RunAsync(new[] { log }, dst, move: false, 4,
+                        PasteConflictPolicy.Overwrite, null, CancellationToken.None);
+                    Check("writing: Replace copies a file another program is writing", over.Failed == 0 && Text(Path.Combine(dst, "log.txt")) == "so far",
+                        string.Join(" | ", over.Errors));
+                    var both = await RoboCopyEngine.RunAsync(new[] { log }, dst, move: false, 4,
+                        PasteConflictPolicy.AutoRename, null, CancellationToken.None);
+                    Check("writing: and so does keep both", both.Failed == 0 && FileThere(Path.Combine(dst, "log (2).txt")),
+                        string.Join(" | ", both.Errors));
+                }
             }
             finally { Remove(root); }
         }
@@ -3727,6 +3799,7 @@ namespace ExplorerNative
                 DotsAndSpaces(top);
                 Failures(top);
                 ManyAtOnce(top);
+                DriveGone(top);
             }
             catch (Exception ex) { Check("the delete tests ran to the end", false, ex.ToString()); }
             finally
@@ -3746,6 +3819,33 @@ namespace ExplorerNative
         {
             try { ShellDelete.DeletePermanently(path); Check(what, Gone(path)); }
             catch (Exception ex) { Check(what, false, ex.GetType().Name + ": " + ex.Message); }
+        }
+
+        /// <summary>
+        /// A drive pulled out, or a share that dropped, in the middle of a delete:
+        /// File.Exists says no for everything on it, and all of it was announced
+        /// as deleted.
+        /// </summary>
+        private static void DriveGone(string top)
+        {
+            var file = Path.Combine(top, "here.txt");
+            File.WriteAllText(file, "x");
+            Check("a file that is there is not gone", !ShellDelete.IsGone(file));
+            File.Delete(file);
+            Check("a file that was deleted is gone", ShellDelete.IsGone(file));
+            Check("and so is one whose folder went with it", ShellDelete.IsGone(Path.Combine(top, "no folder", "a.txt")));
+
+            var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
+            var free = "QXYWVUTRPONMLKJ".First(c => !used.Contains(c) && !Directory.Exists(c + @":\"));
+            var lost = new[] { free + @":\Photos", free + @":\notes.txt" };
+            var errors = new List<string>();
+            int done = ShellDelete.DeleteManyInParallel(lost, errors);
+            Check("nothing on a drive that has gone is counted as deleted", done == 0 && errors.Count == 2, $"{done} deleted; {string.Join("; ", errors)}");
+            bool said = false;
+            try { ShellDelete.DeletePermanently(lost[0]); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { said = true; }
+            Check("and deleting one for good says so", said);
+            Check("nor does the folder sync take it for deleted", DriveMonitor.DeleteForGood(lost[1]) != null);
+            Check("a file already gone from a drive that is there needs no deleting", DriveMonitor.DeleteForGood(file) == null);
         }
 
         private static void ReadOnly(string top)
@@ -3949,7 +4049,7 @@ namespace ExplorerNative
             int all = main.IndexOf("private static int RecycleAll(", StringComparison.Ordinal);
             var recycleAll = all < 0 ? "" : main.Substring(all, Math.Min(2000, main.Length - all));
             Check("what the shell kept is found by looking, and a No keeps it",
-                recycleAll.Contains("if (!Directory.Exists(path) && !File.Exists(path)) { done++; continue; }", StringComparison.Ordinal) &&
+                recycleAll.Contains("ShellDelete.IsGone(path)", StringComparison.Ordinal) &&
                 recycleAll.Contains("batch.Declined", StringComparison.Ordinal));
         }
     }

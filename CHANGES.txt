@@ -1,3 +1,19 @@
+7.5.1
+Bug fixed: if a USB drive or network drive disappeared while you were deleting from it, Explorer Native said everything was deleted. In a synced folder, the copies on Google Drive could then go to the trash too. Now only files that are really gone count as deleted.
+Bug fixed: if you copied files and one had a name starting with a dash, such as "- Intro.mp3", the whole copy could fail. Now it copies like any other file.
+Bug fixed: if you copied a file that another program was still writing to and chose Replace or Keep both, it was refused. Now it copies.
+Bug fixed: if you skipped in a WMA file, the sound could stop for good, about once in every 25 skips. Now it carries on.
+Bug fixed: if you changed to a sound device that runs at a different sample rate while something was playing, the music could jump by several seconds. Now it carries on from where it was.
+Bug fixed: if you changed the speed or pitch near the start of a track, you heard the change seconds late. Now it is heard right away.
+Bug fixed: if a station had stopped or a track had ended early, What is playing still said Playing. Now it says Stopped or Finished.
+Bug fixed: if a file could not be read when playback started partway into it in the audio editor, Explorer Native could close. Now it keeps running.
+Bug fixed: if you turned Explorer Native down or muted it in the Windows volume mixer, it could still be quiet the next time you opened it. Now that is not carried over.
+Bug fixed: the last few hundredths of a second of a track were cut off. Now tracks play to the end.
+Bug fixed: if you changed sound device during a long silence with silence reduction on, the sound could take far too long to come back. Now it does not.
+Bug fixed: if you undid a playlist change and Apple Music refused one song, none of the other songs went back either. Now the rest go back.
+Bug fixed: if you undid the same playlist change again after it had only partly worked, songs could be added twice. Now each goes back once.
+Bug fixed: if you deleted a playlist, Undo last playlist change could mistake its saved list of songs for your last change. Now it finds the right one.
+
 7.5.0
 New: Music tools, on Shift+F10 in Apple Music. On one of your playlists it can export the playlist to a CSV file, copy its songs to another playlist, compare it with another playlist, add songs from a file, find duplicates, remove duplicates, and change music videos for the songs. Anywhere in Apple Music it can export your library, your favorites, the list of your playlists, and your listening history with every year of Replay.
 New: copying skips the songs that are already there. Adding from a file takes a list of titles and artists, a Spotify export from Exportify, or Apple catalog ids, and writes a report saying what was matched, not found, or had more than one possible match.

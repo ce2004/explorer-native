@@ -415,7 +415,7 @@ namespace ExplorerNative
                     {
                         landed = await CopyFileAsync(item.Source, item.Destination, bufferSize, item.Size,
                             copied => { Interlocked.Add(ref bytesDone, copied); Report(item.Source); }, ct,
-                            item.OnClash, pause);
+                            item.OnClash, move, pause);
                     }
 
                     // Something arrived at the destination after the plan, and
@@ -1006,7 +1006,7 @@ namespace ExplorerNative
         /// </returns>
         private static async Task<string?> CopyFileAsync(
             string source, string destination, int bufferSize, long sizeHint,
-            Action<long> onChunk, CancellationToken token, ClashRule onClash, TransferPause? pause = null)
+            Action<long> onChunk, CancellationToken token, ClashRule onClash, bool move, TransferPause? pause = null)
         {
             // Exact, so "report." is read and written as itself.
             var from = NameRules.ExactPath(source);
@@ -1016,7 +1016,13 @@ namespace ExplorerNative
             // Unbuffered, because the reads and writes are already whole chunks:
             // a buffered stream kept a buffer of its own the size of the setting
             // on each end of every file, a megabyte at the default setting, however small the file.
-            await using var src = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read,
+            //
+            // A file another program is writing (a log, say) is copied as it is,
+            // as robocopy and Windows do: refused here, a paste that worked into
+            // an empty folder failed as Replace or keep both. Not for a move,
+            // which deletes the original and with it whatever is written next.
+            await using var src = new FileStream(from, FileMode.Open, FileAccess.Read,
+                move ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete,
                 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
             // A file being replaced is never written over in place. Opened

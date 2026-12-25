@@ -275,10 +275,31 @@ namespace ExplorerNative
 
                 List<AppleMusicTrack> NotIn(List<AppleMusicTrack> rows)
                 {
-                    var keys = rows.SelectMany(t => t.Keys()).ToHashSet(StringComparer.Ordinal);
-                    // Apple may file a catalogue song under another of its ids: then its title is new at the end.
-                    var ends = rows.Skip(before.Count).Select(TitleAndArtist).ToHashSet();
-                    return sent.Where(t => !t.Keys().Any(keys.Contains) && !(t.LibraryId.Length == 0 && ends.Contains(TitleAndArtist(t)))).ToList();
+                    // Each needs a new row of its own. Undo puts a copy back beside a twin
+                    // that never left, and the twin is no sign that the copy went in.
+                    var byKey = new Dictionary<string, Queue<AppleMusicTrack>>(StringComparer.Ordinal);
+                    var byTitle = new Dictionary<(string, string), Queue<AppleMusicTrack>>();
+                    foreach (var row in Lost(rows, before))
+                    {
+                        foreach (var key in row.Keys()) Put(byKey, key, row);
+                        Put(byTitle, TitleAndArtist(row), row);
+                    }
+                    var used = new HashSet<AppleMusicTrack>();
+                    // Apple may file a catalogue song under another of its ids: then its title is new.
+                    return sent.Where(t => !t.Keys().Any(key => Take(byKey.GetValueOrDefault(key))) &&
+                        !(t.LibraryId.Length == 0 && Take(byTitle.GetValueOrDefault(TitleAndArtist(t))))).ToList();
+
+                    static void Put<T>(Dictionary<T, Queue<AppleMusicTrack>> under, T key, AppleMusicTrack row) where T : notnull
+                    {
+                        if (!under.TryGetValue(key, out var queue)) under[key] = queue = new();
+                        queue.Enqueue(row);
+                    }
+
+                    bool Take(Queue<AppleMusicTrack>? from)
+                    {
+                        while (from is { Count: > 0 }) if (used.Add(from.Dequeue())) return true;
+                        return false;
+                    }
                 }
             }
 
@@ -576,7 +597,8 @@ namespace ExplorerNative
                     var before = await ReadAsync(p).ConfigureAwait(false);
                     var here = before.Select(t => t.LibraryId).ToHashSet(StringComparer.Ordinal);
                     // A library id may stop working once its last row has gone; the catalogue id goes on.
-                    var back = taken.OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase).Select(t => new AppleMusicTrack
+                    var backFrom = taken.OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+                    var back = backFrom.Select(t => new AppleMusicTrack
                     {
                         LibraryId = here.Contains(t.LibraryId) || t.CatalogId.Length == 0 ? t.LibraryId : "",
                         CatalogId = t.CatalogId, Title = t.Title, Artist = t.Artist, Album = t.Album, IsVideo = t.IsVideo,
@@ -610,7 +632,17 @@ namespace ExplorerNative
                         now = added.After;
                         // Counted, not looked for: a copy put back beside its twin looks the same as no copy.
                         if (now.Count != before.Count + back.Count || added.Trouble.Length > 0)
+                        {
                             trouble = $"Stopped, because only {Math.Max(0, now.Count - before.Count)} of {Songs(back.Count)} went back in. {added.Trouble}".Trim();
+                            // Noted in the record being undone, so undoing it again adds only the rest.
+                            var isIn = added.In.ToHashSet();
+                            var noted = backFrom.Where((_, i) => isIn.Contains(back[i])).Select(t => Csv.Line(Row(t).Prepend(id).Prepend("put back"))).ToList();
+                            try { if (noted.Count > 0) File.AppendAllLines(file, noted, new UTF8Encoding(false)); }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                trouble += " Which ones couldn't be written down, so undoing it again would add them twice. " + ex.Message;
+                            }
+                        }
                     }
                     int restored = Math.Max(0, now.Count - before.Count);
                     var done = new Removed(now, 0, new(), trouble);

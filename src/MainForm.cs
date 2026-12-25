@@ -11311,8 +11311,10 @@ namespace ExplorerNative
                         }
                         // This side was kept (Windows' "delete permanently?" answered No,
                         // or the delete failed): the other side stays too.
-                        else if (Directory.Exists(local))
-                            errors.Add($"{pair.LocalFolder}: still here, so {pair.DriveFolderPath} in Google Drive was kept too");
+                        // Nor is it gone when the drive it is on is (a USB drive pulled out).
+                        else if (!ShellDelete.IsGone(local))
+                            errors.Add($"{pair.LocalFolder}: {(Directory.Exists(local) ? "still here" : "its drive is not answering")}, " +
+                                $"so {pair.DriveFolderPath} in Google Drive was kept too");
                         else if (client == null)
                             errors.Add($"{pair.DriveFolderPath}: Google Drive is not connected, so it was not trashed");
                         else
@@ -11368,7 +11370,7 @@ namespace ExplorerNative
             int done = 0;
             foreach (var path in paths)
             {
-                if (!Directory.Exists(path) && !File.Exists(path)) { done++; continue; }
+                if (ShellDelete.IsGone(path)) { done++; continue; }
 
                 if (batch.Declined)
                 {

@@ -7416,7 +7416,7 @@ namespace ExplorerNative
                     "a mono file interleaved as stereo reads past its own buffer at double speed");
 
                 Check("and the clock counts in the decoder's frames, not the device's",
-                    pump.Contains("queued * speed * RateConversion", StringComparison.Ordinal),
+                    pump.Contains("queued * speed * RingConversion", StringComparison.Ordinal),
                     "a clock that ignores the conversion makes every skip land in the wrong place");
             }
             else Check("WasapiPlayback.cs can be read", false);

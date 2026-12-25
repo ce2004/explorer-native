@@ -178,10 +178,29 @@ namespace ExplorerNative
                 // junction in the tree fails the first attempt even though it was
                 // removed (see PrepareForRetry), and the error from a second
                 // attempt is the one still worth reporting.
-                if (!Directory.Exists(exact)) return;
+                if (IsGone(exact)) return;
                 PrepareForRetry(exact);
                 Directory.Delete(exact, recursive: true);
             }
+        }
+
+        /// <summary>
+        /// Whether something has really been deleted: Windows says there is no such
+        /// thing, and the drive or share it was on is still there. File.Exists says
+        /// no to more than that, so a USB drive pulled out, or a share that dropped
+        /// in the middle of a delete, had everything on it announced as deleted.
+        /// Any other answer (not allowed to look, the server not answering) is not
+        /// known, and what is not known is not gone.
+        /// </summary>
+        internal static bool IsGone(string path)
+        {
+            var exact = Literal(path);
+            try { File.GetAttributes(exact); return false; }
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+            {
+                return Path.GetPathRoot(exact) is not { Length: > 0 } root || Directory.Exists(root);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
         }
 
         /// <summary>
@@ -278,8 +297,7 @@ namespace ExplorerNative
             int done = 0;
             foreach (var path in paths)
             {
-                var exact = Literal(path);
-                if (!File.Exists(exact) && !Directory.Exists(exact)) { done++; continue; }
+                if (IsGone(path)) { done++; continue; }
                 try { DeletePermanently(path); done++; }
                 catch (Exception ex) { errors.Add($"{Path.GetFileName(path)}: {ex.Message}"); }
             }

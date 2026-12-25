@@ -450,12 +450,17 @@ namespace ExplorerNative
                 // space, the folder itself, the one it is in, or the destination.
                 // Robocopy strips the dot and copies the sibling of that name, and
                 // does not take the literal form at all. The managed engine does.
+                //
+                // And a file whose name starts with a dash, which robocopy reads
+                // as a switch: "- Intro.mp3" was an invalid one, so nothing
+                // selected with it was copied, and "-S" was a real one, so the
+                // file was left out and the paste called complete.
                 bool isFolder;
                 try { isFolder = Directory.Exists(exactSource); } catch { isFolder = false; }
                 var parent = Path.GetDirectoryName(source.TrimEnd(Path.DirectorySeparatorChar)) ?? "";
                 if (NameRules.ExactPath(destinationDir) != destinationDir ||
                     NameRules.ExactPath(parent) != parent ||
-                    (isFolder && exactSource != source))
+                    (isFolder ? exactSource != source : name.StartsWith('-')))
                 {
                     if (collides && conflictPolicy is not (PasteConflictPolicy.Overwrite or PasteConflictPolicy.FillGaps))
                         colliding.Add(source);

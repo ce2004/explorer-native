@@ -1025,7 +1025,12 @@ namespace ExplorerNative
                         rewound = _reader.SetCurrentPosition(ref GUID_NULL, ref zero) == 0;
                     }
 
-                    if (!rewound && (_virtual || request <= 0))
+                    //
+                    // And always a fresh one for Windows Media: about one skip in
+                    // forty on a reader already read from never got its next
+                    // sample (measured in ReadSample, after nothing worse than a
+                    // skip), and the pump waited on it for good.
+                    if (!rewound && (_virtual || request <= 0 || IsWindowsMedia))
                     {
                         var own = CreateReader(_opened, out _);
                         if (own == null) { Abandon(); return false; }
@@ -1060,6 +1065,9 @@ namespace ExplorerNative
                 catch { Abandon(); return false; }
             }
         }
+
+        private bool IsWindowsMedia =>
+            Path.GetExtension(_path).ToLowerInvariant() is ".wma" or ".asf" or ".wmv";
 
         /// <summary>A track this short is turned round on the reader it has. See <see cref="SeekTo"/>.</summary>
         private const double ShortTrackSeconds = 1.0;

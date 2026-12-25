@@ -336,7 +336,7 @@ namespace ExplorerNative
         private const int ClsCtxAll = 23;
 
         private const uint EventCallback = 0x00040000;
-        private const uint NoPersist = 0x40000000;
+        private const uint NoPersist = 0x00080000;
         private const uint AutoConvertPcm = 0x80000000;
         private const uint SrcDefaultQuality = 0x08000000;
 

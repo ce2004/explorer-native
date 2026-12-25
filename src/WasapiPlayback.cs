@@ -161,6 +161,17 @@ namespace ExplorerNative
                 : 1.0;
 
         /// <summary>
+        /// The rate the frames in the ring were made at. The renderer's, except
+        /// between a device change taking over and the ring being made again:
+        /// asked of the renderer there, the position was out by seconds, and
+        /// the track carried on from the wrong place.
+        /// </summary>
+        private int _ringRate;
+
+        private double RingConversion =>
+            _sourceRate > 0 && _ringRate > 0 ? _sourceRate / (double)_ringRate : 1.0;
+
+        /// <summary>
         /// How fast to play, where 1 is normal. The pitch does not follow it,
         /// see <see cref="TimeStretch"/>, which is the whole reason the media
         /// engine is no longer here.
@@ -437,7 +448,7 @@ namespace ExplorerNative
                 // is measured back from the *end* of the track instead.
                 if (lastPass > 0)
                 {
-                    double behind = lastPass * speed * RateConversion / rate;
+                    double behind = lastPass * speed * RingConversion / rate;
 
                     // A track shorter than the ring has several passes in it at
                     // once, and the play head is that far back from the end of
@@ -458,7 +469,7 @@ namespace ExplorerNative
                 // in the ring was counted nowhere, so the clock ran a block
                 // ahead and then stepped back by it: twenty milliseconds and
                 // more, a few times a second, and further at speed.
-                double at = through - queued * speed * RateConversion / rate;
+                double at = through - queued * speed * RingConversion / rate;
                 return at < 0 ? 0 : at;
             }
         }
@@ -714,6 +725,7 @@ namespace ExplorerNative
 
             _channels = _renderer.Channels;
             _ring = new float[AtDeviceRate(RingFrames) * _channels];
+            _ringRate = _renderer.SampleRate;
             _writeAt = _readAt = _stored = _lastPassFrames = 0;
             _sourceDone = false;
             _announcedEnd = false;
@@ -767,7 +779,11 @@ namespace ExplorerNative
 
                 if (decoder == null) { opened.Set(); return; }
 
-                if (startAtSeconds > 0) decoder.SeekTo(startAtSeconds);
+                // A read error here is on a thread with nobody to catch it, and
+                // closed the whole application. The next read fails the same way
+                // inside the pump, which ends the track.
+                if (startAtSeconds > 0)
+                    try { decoder.SeekTo(startAtSeconds); } catch (Exception ex) { Diag.Note(ex); }
 
                 // Built here too, and pointed straight at the decoder. At rate 1
                 // it hands the samples through untouched, so the ordinary case
@@ -957,7 +973,7 @@ namespace ExplorerNative
         private bool PumpShouldYield() =>
             !_pumping ||
             !double.IsNaN(Volatile.Read(ref _seekTo)) ||
-            (Volatile.Read(ref _switchTo) != null && !_cushioning);
+            (Volatile.Read(ref _switchTo) != null && (!_cushioning || Environment.TickCount64 >= _cushionUntil));
 
         // A device change waiting while the ring is filled deep first, on the
         // pump thread only. See TakeSwitchWhenCushioned.
@@ -990,6 +1006,10 @@ namespace ExplorerNative
 
             bool needed = !_paused && !_resting && !_sourceDone && !_renderer.Lost &&
                           !(waiting == DefaultMoved && _renderer.DeviceId.Length != 0);
+            // Nothing will be opened, so nothing has to be kept fed. Every track
+            // starts with this asked once, and filling for it left four seconds
+            // in the ring: speed and pitch were heard that much later.
+            if (needed && !_cushioning && (waiting == DefaultMoved || waiting.Length == 0) && OnTheDefault()) needed = false;
             if (needed && !_cushioning)
             {
                 _cushioning = true;
@@ -1517,7 +1537,13 @@ namespace ExplorerNative
 
             // The source is finished and the ring is empty: that is the end of
             // the track, and it is this thread that knows it first.
-            if (taken == 0 && _sourceDone && !_announcedEnd && !_switching)
+            //
+            // Said a few buffers later, because the last frames handed over are
+            // still in the device: stopped at once, it cut them off, and played
+            // them in front of the track the next time.
+            if (taken != 0 || !_sourceDone) _emptyFills = 0;
+            else if (_emptyFills < EmptyFillsBeforeEnd) _emptyFills++;
+            if (_emptyFills >= EmptyFillsBeforeEnd && !_announcedEnd && !_switching)
             {
                 // Decided under the ring's lock, which a seek and a loop point
                 // take to start the end-of-track question over and to wake the
@@ -1560,8 +1586,9 @@ namespace ExplorerNative
                             Environment.TickCount64 - Volatile.Read(ref _seekedAt) >= SeekGraceMilliseconds;
 
             // Recovery is reported the moment a full buffer arrives; only the
-            // warning waits.
-            if (starving != _starving && (starving || !cameUpShort))
+            // warning waits. A source that gave up is not a recovery: it said
+            // "Playing" as the sound stopped for good.
+            if (starving != _starving && (starving || taken >= values))
             {
                 _starving = starving;
 
@@ -1573,6 +1600,10 @@ namespace ExplorerNative
 
             return _channels > 0 ? taken / _channels : 0;
         }
+
+        // The render thread's own count, see the end of the track in Fill.
+        private int _emptyFills;
+        private const int EmptyFillsBeforeEnd = 3;
 
         public void Pause()
         {
@@ -1695,6 +1726,12 @@ namespace ExplorerNative
         private string _reopenedId = "";
         private long _reopenedAt;
 
+        /// <summary>Following the default, and playing on the device that is the default now.</summary>
+        private bool OnTheDefault() =>
+            _renderer.DeviceId.Length == 0 && !_renderer.Lost &&
+            WasapiRenderer.DefaultEndpointId() is { } current &&
+            string.Equals(current, _renderer.EndpointId, StringComparison.OrdinalIgnoreCase);
+
         /// <param name="automatic">
         /// Queued by the player itself, a default that moved, a device that
         /// went, rather than picked. Only those are kept quiet on a retry.
@@ -1711,10 +1748,7 @@ namespace ExplorerNative
 
             // Already on the default, and it is still there: a reopen of the same
             // endpoint is a gap for nothing.
-            if (deviceId.Length == 0 && _renderer.DeviceId.Length == 0 && !_renderer.Lost &&
-                WasapiRenderer.DefaultEndpointId() is { } current &&
-                string.Equals(current, _renderer.EndpointId, StringComparison.OrdinalIgnoreCase))
-                return false;
+            if (deviceId.Length == 0 && OnTheDefault()) return false;
 
             var old = _renderer;
 
@@ -1847,7 +1881,7 @@ namespace ExplorerNative
                     _channels = fresh.Channels;
                     _ring = new float[AtDeviceRate(RingFrames) * _channels];
 
-                    lock (_ringGate) { _writeAt = _readAt = _stored = _lastPassFrames = 0; }
+                    lock (_ringGate) { _writeAt = _readAt = _stored = _lastPassFrames = 0; _ringRate = fresh.SampleRate; }
 
                     // The ring is empty again, so the new device is held as a new
                     // track's is until there is enough to keep it fed. Fed straight

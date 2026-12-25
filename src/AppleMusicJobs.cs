@@ -283,8 +283,11 @@ namespace ExplorerNative
         internal static string? LastRecord() =>
             !Directory.Exists(ChangesFolder) ? null
             : Directory.EnumerateFiles(ChangesFolder, "*.csv").Where(f =>
-                    Path.GetFileName(f) is var n && n.Contains(" apple-") && !n.Contains(" apple-undo ") && !n.EndsWith(UndoneEnd, StringComparison.OrdinalIgnoreCase))
+                    JobOf(f) is var job && job.StartsWith("apple-", StringComparison.Ordinal) && job != "apple-undo" && !f.EndsWith(UndoneEnd, StringComparison.OrdinalIgnoreCase))
                 .MaxBy(f => Path.GetFileName(f), StringComparer.Ordinal);
+
+        /// <summary>What a record is of: the third word of its name, after the date and the time. The playlist's own name follows, and can say anything.</summary>
+        private static string JobOf(string record) => Path.GetFileName(record).Split(' ', 4) is { Length: 4 } words ? words[2] : "";
 
         /// <summary>
         /// What a record of changes says was really done: the rows that went in

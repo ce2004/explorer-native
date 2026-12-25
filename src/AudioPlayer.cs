@@ -2232,8 +2232,10 @@ namespace ExplorerNative
                 double duration = DurationSeconds;
                 if (double.IsNaN(now)) now = 0;
 
-                bool ended = duration > 0 && !double.IsNaN(duration) && now >= duration - 0.05;
-                string state = ended ? "Finished" : direct.IsPaused ? "Paused" : "Playing";
+                // Asked as well as worked out: a cut-off file or a station that
+                // dropped never reaches its length, and was still "Playing".
+                bool ended = direct.Ended || (duration > 0 && !double.IsNaN(duration) && now >= duration - 0.05);
+                string state = ended ? (IsLive ? "Stopped" : "Finished") : direct.IsPaused ? "Paused" : "Playing";
 
                 string where = IsLive ? "listening for " + SpokenTime(now)
                     : double.IsNaN(duration) || double.IsInfinity(duration)

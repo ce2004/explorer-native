@@ -357,8 +357,9 @@ namespace ExplorerNative
                 ShellDelete.DeletePermanently(path);
                 return null;
             }
-            catch (FileNotFoundException) { return null; }
-            catch (DirectoryNotFoundException) { return null; }
+            // Gone already. Not when its whole drive is gone (a USB drive pulled
+            // out): the file is still on that, and comes back with it.
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException && ShellDelete.IsGone(path)) { return null; }
             catch (Exception ex) { return "it could not be deleted: " + ex.Message; }
         }
 

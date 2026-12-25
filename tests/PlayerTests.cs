@@ -431,6 +431,7 @@ namespace ExplorerNative
             DeviceListTests(endpoint);
             RawModeTests();
             ResumeAfterEndTests(dir);
+            EndsAndDeviceChangeTests(dir);
             SeekPastEndTests(dir);
             LoopClockTests(dir);
         }
@@ -490,6 +491,130 @@ namespace ExplorerNative
 
             Check("raw mode is asked of the audio client that plays, not of a second one",
                 same, "the stream was opened on a different client");
+        }
+
+        /// <summary>A tone that ends short of the length it gives, or that will not seek.</summary>
+        private sealed class ShortDecoder(int rate, int channels, double seconds, bool seekFails = false) : ITrackDecoder
+        {
+            private long _frames;
+            public int SampleRate => rate;
+            public int Channels => channels;
+            public double Duration => 60;
+            public double Position => _frames / (double)rate;
+
+            public int Read(float[] destination, int frames)
+            {
+                int give = (int)Math.Min(frames, (long)(seconds * rate) - _frames);
+                if (give <= 0) return 0;
+                Array.Fill(destination, 0.1f, 0, give * channels);
+                _frames += give;
+                return give;
+            }
+
+            public bool SeekTo(double at)
+            {
+                if (seekFails) throw new IOException("the drive went");
+                _frames = (long)(at * rate);
+                return true;
+            }
+
+            public bool Reopen(int sampleRate, int channelCount) => true;
+            public void Dispose() { }
+        }
+
+        private static void SetField(object on, string name, object value) =>
+            on.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(on, value);
+        private static T GetField<T>(object on, string name) =>
+            (T)on.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(on)!;
+
+        private static void EndsAndDeviceChangeTests(string dir)
+        {
+            // Four seconds in a ring made at 48 kHz, and a 96 kHz device that has just taken over.
+            {
+                var playback = new WasapiPlayback();
+                SetField(playback, "_decoder", new ShortDecoder(48000, 2, 60));
+                SetField(playback, "_sourceRate", 48000);
+                SetField(playback, "_channels", 2);
+                SetField(playback, "_ring", new float[4 * 48000 * 2]);
+                SetField(playback, "_stored", 4 * 48000 * 2);
+                SetField(playback, "_ringRate", 48000);
+                SetField(playback, "_writtenThrough", 10.0);
+                double before = playback.Position;
+                typeof(WasapiRenderer).GetProperty("SampleRate")!.SetValue(GetField<WasapiRenderer>(playback, "_renderer"), 96000);
+                Check("a device at another rate does not move the place it carries on from",
+                    Math.Abs(before - 6) < 0.01 && Math.Abs(playback.Position - 6) < 0.01, $"{before} then {playback.Position}");
+
+                SetField(playback, "_pumping", true);
+                SetField(playback, "_switchTo", "");
+                SetField(playback, "_cushioning", true);
+                SetField(playback, "_cushionUntil", Environment.TickCount64 + 60_000);
+                var yields = typeof(WasapiPlayback).GetMethod("PumpShouldYield", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                bool early = (bool)yields.Invoke(playback, null)!;
+                SetField(playback, "_cushionUntil", Environment.TickCount64 - 1);
+                Check("a waiting device change cuts a long silence short once its half second is up",
+                    !early && (bool)yields.Invoke(playback, null)!);
+                SetField(playback, "_pumping", false);
+            }
+
+            // Buffering, and then the source gives up with nothing left: the end, not a recovery.
+            foreach (bool sound in new[] { false, true })
+            {
+                var playback = new WasapiPlayback();
+                using var fed = new ManualResetEventSlim();
+                playback.Starved += on => { if (!on) fed.Set(); };
+                SetField(playback, "_channels", 2);
+                SetField(playback, "_ring", new float[9600]);
+                SetField(playback, "_stored", sound ? 960 : 0);
+                SetField(playback, "_waitingForBuffer", false);
+                SetField(playback, "_starving", true);
+                SetField(playback, "_sourceDone", !sound);
+                typeof(WasapiPlayback).GetMethod("Fill", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(playback, new object[] { new float[960], 480 });
+                Check(sound ? "a full buffer after buffering is a recovery" : "a source that gives up while buffering is not a recovery",
+                    fed.Wait(300) == sound);
+            }
+
+            Check("the flag that keeps our volume out of the mixer's memory is Windows' NOPERSIST",
+                (uint)typeof(WasapiRenderer).GetField("NoPersist", BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()! == 0x00080000);
+
+            string problem = "";
+            double deep = -1;
+            bool ended = false, survived = false;
+            bool finished = RunWithin(60_000, () =>
+            {
+                var wav = Path.Combine(dir, "shallow.wav");
+                Tests.WriteTone(wav, 20, 0.5, 48000, 2);
+                using (var playback = new WasapiPlayback { Gain = 0f })
+                {
+                    if (!playback.Start(wav, preferRaw: false)) { problem = "did not start: " + playback.Diagnostic; return; }
+                    Thread.Sleep(400);
+                    deep = GetField<int>(playback, "_stored") / (double)Math.Max(1, GetField<int>(playback, "_channels")) /
+                           GetField<WasapiRenderer>(playback, "_renderer").SampleRate;
+                }
+
+                using (var playback = new WasapiPlayback
+                       {
+                           Gain = 0f,
+                           DecoderFactory = (int r, int c, out string why) => { why = ""; return new ShortDecoder(r, c, 1.5); },
+                       })
+                {
+                    if (!playback.Start(wav, preferRaw: false)) { problem = "the short one did not start"; return; }
+                    ended = WaitFor(() => playback.Ended, 15_000);
+                    Thread.Sleep(300);
+                }
+
+                using (var playback = new WasapiPlayback
+                       {
+                           Gain = 0f,
+                           DecoderFactory = (int r, int c, out string why) => { why = ""; return new ShortDecoder(r, c, 1, seekFails: true); },
+                       })
+                    playback.Start(wav, preferRaw: false, startAtSeconds: 1);
+                survived = true;
+            });
+            if (!finished || problem.Length > 0) { Check("the ends and device tests ran", false, problem); return; }
+            Check("a track on the default device starts with a shallow ring", deep is >= 0 and < 0.5, $"{deep:0.00} s queued");
+            Check("a source that ends short of its length is said to have ended", ended);
+            Check("a start position that cannot be read does not close the app", survived);
         }
 
         private static void ResumeAfterEndTests(string dir)
@@ -1609,6 +1734,7 @@ namespace ExplorerNative
                 FailedSeekLeavesNoDeadReaderTests(dir);
                 SkipAfterResumeTests(fixtures);
                 StopWhilePausedTests(fixtures);
+                WmaSkipTakesFreshReaderTests(fixtures);
                 ShortTrackOnRepeatTests(dir);
 
                 int copies = SuiteCopies, playerCopies = SuitePlayerCopies, seconds = SuiteFuzzSeconds;
@@ -1900,6 +2026,32 @@ namespace ExplorerNative
 
             times.Sort();
             Check("Stop while paused is quick", times[1] < 60, string.Join(", ", times) + " ms");
+        }
+
+        /// <summary>
+        /// About one skip in forty on a WMA reader already read from hung for
+        /// good inside Windows. Too rare to wait for here, so what is held to
+        /// is the cure: every skip is made on a new reader.
+        /// </summary>
+        private static void WmaSkipTakesFreshReaderTests(List<string> fixtures)
+        {
+            var wma = fixtures.FirstOrDefault(f => f.EndsWith(".wma", StringComparison.OrdinalIgnoreCase));
+            if (wma == null) return;
+            bool fresh = false, sounds = false;
+            bool finished = RunWithin(20_000, () =>
+            {
+                using var decoder = (IDisposable?)TrackDecoder.Open(wma, null, 48000, 2, out _);
+                if (decoder is not AudioDecoder audio) return;
+                var reader = typeof(AudioDecoder).GetField("_reader", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                var buffer = new float[8192];
+                ReadSome(audio, buffer, 6);
+                var before = reader.GetValue(audio);
+                audio.SeekTo(3);
+                fresh = !ReferenceEquals(before, reader.GetValue(audio));
+                sounds = ReadSome(audio, buffer, 6) > 0;
+            });
+            Check("a skip in a WMA is made on a fresh reader, and still plays", finished && fresh && sounds,
+                $"finished {finished}, fresh {fresh}, sound {sounds}");
         }
 
         // ---------- A sound shorter than the ring, on repeat ----------

@@ -485,6 +485,43 @@ namespace ExplorerNative
             done = await Do("apple-undo");
             _check("apple undo: a swap is turned round", !done.Failed && Now(apple) == "i.a,i.v1", done.Summary + Now(apple));
 
+            // Copies go back beside a twin that is still there: the twin must not be taken for the copy.
+            apple = Fresh();
+            apple.Playlist("p.1", "Mix", true, "i.a", "i.b", "i.a", "i.b");
+            await Do("apple-remove-duplicates", "Mix");
+            apple.Instead = req => req.Method == HttpMethod.Post && Added(req).Contains("i.b") ? Say(400) : null;
+            done = await Do("apple-undo");
+            _check("apple undo: one song Apple refuses doesn't keep the others out", done.Failed && Now(apple) == "i.a,i.b,i.a", done.Summary + Now(apple));
+            apple.Instead = null;
+            done = await Do("apple-undo");
+            _check("apple undo: and undone again, only that one is added", !done.Failed && Now(apple) == "i.a,i.b,i.a,i.b", done.Summary + Now(apple));
+
+            // The same when Apple says done and takes only some of them.
+            apple = Fresh();
+            apple.Playlist("p.1", "Mix", true, "i.a", "i.b", "i.a", "i.b");
+            await Do("apple-remove-duplicates", "Mix");
+            apple.Instead = req =>
+            {
+                if (req.Method != HttpMethod.Post) return null;
+                apple.Playlists["p.1"].Add(Added(req)[0]);
+                return Say(204);
+            };
+            done = await Do("apple-undo");
+            _check("apple undo: an undo that got only some back in says so", done.Failed && Now(apple) == "i.a,i.b,i.a", done.Summary + Now(apple));
+            apple.Instead = null;
+            dry = await Do("apple-undo", "--dry-run");
+            _check("apple undo: what went back in is not counted again", dry.Changes == 1, dry.Summary);
+            done = await Do("apple-undo");
+            _check("apple undo: run again, it adds only the rest", !done.Failed && Now(apple) == "i.a,i.b,i.a,i.b", done.Summary + Now(apple));
+
+            // The list saved when a playlist is deleted is not a change, whatever the playlist was called.
+            apple = Fresh();
+            apple.Playlist("p.1", "Mix", true, "i.a", "i.a");
+            await Do("apple-remove-duplicates", "Mix");
+            File.WriteAllText(Path.Combine(AppleMusicJobs.ChangesFolder, "2999-01-01 00-00-00-000 deleted my apple-pie songs.csv"), "position,title\n1,A\n");
+            _check("apple undo: a deleted playlist's list is never taken for the last change",
+                AppleMusicJobs.LastRecord() is { } last && last.Contains(" apple-remove-duplicates "), AppleMusicJobs.LastRecord());
+
             string why = "";
             try { AppleMusicJobs.ReadRecord("title,artist\nA,B"); } catch (AppleMusicException ex) { why = ex.Message; }
             _check("apple undo: any other file is refused", why.Contains("isn't a record"), why);
