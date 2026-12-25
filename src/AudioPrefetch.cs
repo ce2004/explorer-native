@@ -216,7 +216,7 @@ namespace ExplorerNative
                 // open at the same time, and the user must still be able to move
                 // or delete it.
                 await using var stream = new FileStream(
-                    path, FileMode.Open, FileAccess.Read,
+                    NameRules.ExactPath(path), FileMode.Open, FileAccess.Read,
                     FileShare.ReadWrite | FileShare.Delete,
                     BufferBytes, FileOptions.Asynchronous | FileOptions.SequentialScan);
 

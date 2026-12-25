@@ -79,7 +79,9 @@ namespace ExplorerNative
         /// How many times a broken upload is picked up again before it is
         /// reported as a failure. Each attempt asks Google what it actually holds
         /// and carries on from there, so five is five *resumes*, not five
-        /// re-uploads.
+        /// re-uploads. Five without getting any further: whenever Google holds
+        /// more than it ever has, the count starts again, or a file of hours on
+        /// a line that drops now and then failed at the fifth drop.
         /// </summary>
         private const int MaxUploadAttempts = 5;
 
@@ -1403,6 +1405,7 @@ namespace ExplorerNative
 
             using var source = OpenRead(localPath);
             long sent = 0;
+            long furthest = 0;   // the most Google has ever said it holds
             string? lastProblem = null;
             Exception? lastFailure = null;
             var random = new Random();
@@ -1440,6 +1443,7 @@ namespace ExplorerNative
                             return heldId!;
                         }
                         sent = ConfirmedOffset(sent, heldCount, total);
+                        if (sent > furthest) { furthest = sent; attempt = 0; }
                         askFirst = false;
 
                         // The resume actually happening, which is invisible
@@ -1563,6 +1567,7 @@ namespace ExplorerNative
                     }
 
                     sent = ConfirmedOffset(before, confirmed, total);
+                    if (sent > furthest) { furthest = sent; attempt = 0; }
                     if (sent <= before)
                         lastProblem = "Google confirmed no further bytes";
                 }

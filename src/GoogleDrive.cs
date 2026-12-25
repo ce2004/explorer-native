@@ -1119,7 +1119,7 @@ namespace ExplorerNative
             {
                 if (attempt > 0) await Task.Delay(TimeSpan.FromSeconds(2 * attempt), token).ConfigureAwait(false);
                 try { why = await DownloadOutOnceAsync(source, destination, moved, token).ConfigureAwait(false); }
-                catch (DriveClient.DriveStatusException ex) when (ex.Status < 500 && ex.Status != 429) { return GoogleNet.Reason(ex); }
+                catch (DriveClient.DriveStatusException ex) when (!ex.Transient) { return GoogleNet.Reason(ex); }
                 catch (DriveClient.DriveStatusException ex) { why = GoogleNet.Reason(ex); continue; }
                 if (why == null) return null;
             }
@@ -1321,7 +1321,7 @@ namespace ExplorerNative
             var indexed = await FoundInIndex(client, query, driveId, token).ConfigureAwait(false);
             var found = indexed == null
                 ? await client.FindByName(query.DriveHints, token, most, driveId, query.DriveClauses).ConfigureAwait(false)
-                : indexed.Count > most ? indexed.GetRange(0, most) : indexed;
+                : indexed;
             var folders = await FolderGraph(client, driveId, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
 
@@ -1357,13 +1357,32 @@ namespace ExplorerNative
             // Against what was actually asked for. It used to compare against a
             // literal that happened to match FindByName's default, which is the
             // sort of agreement that holds until somebody changes one of them.
-            bool truncated = found.Count >= most;
+            // The index is the whole drive, so nothing is missing from it.
+            bool truncated = indexed == null && found.Count >= most;
 
             // Google was asked for any one word; the whole rule (every word, in
             // the name or the folders under the searched one, patterns, words
             // left out) is applied here, before any folder is listed for a hit
             // that would not be shown.
             var matches = DriveSearch.Answering(query, found, realRootId, parentOf, DriveSearch.NameGraph(folders));
+
+            // Only what is under the searched folder, and only then cut to what is
+            // shown. Cut before, a big account's matches elsewhere used the limit
+            // up, and files in the searched folder were never found.
+            var under = new Dictionary<string, bool>(StringComparer.Ordinal);
+            matches = matches.FindAll(m =>
+            {
+                if (m.IsGoogleDocument) return false;
+                var key = m.ParentId ?? "";
+                if (!under.TryGetValue(key, out bool isUnder))
+                    under[key] = isUnder = DriveSearch.ChainUnder(realRootId, m.ParentId, parentOf) != null;
+                return isUnder;
+            });
+            if (matches.Count > most)
+            {
+                truncated = true;
+                matches.RemoveRange(most, matches.Count - most);
+            }
 
             // Folders already walked down, so a second hit in the same place
             // costs nothing. The value is the path on the letter, or null for one

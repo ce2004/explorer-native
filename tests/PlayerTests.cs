@@ -1623,6 +1623,15 @@ namespace ExplorerNative
             File.WriteAllBytes(named, System.Text.Encoding.ASCII.GetBytes("....ftypM4A title=alac stsd mp4a"));
 
             Check("an ALAC .m4a is recognised", AudioFormats.IsAppleLossless(alac));
+
+            // 7.5.4: opened plainly, "Backup." is "Backup", the check failed and
+            // the editor saved the lossless file as AAC without asking.
+            var dotted = Path.Combine(Path.GetDirectoryName(alac)!, "Backup.");
+            Directory.CreateDirectory(NameRules.ExactPath(dotted));
+            var inDotted = Path.Combine(dotted, "lossless.m4a");
+            File.Copy(alac, NameRules.ExactPath(inDotted));
+            Check("nor missed in a folder whose name ends in a dot", AudioFormats.IsAppleLossless(inDotted));
+            Directory.Delete(NameRules.ExactPath(dotted), recursive: true);
             Check("an AAC .m4a is not", !AudioFormats.IsAppleLossless(aac));
             Check("a title that says alac does not fool it", !AudioFormats.IsAppleLossless(named));
             Check("Apple Lossless with no bit rate is asked about, not turned into AAC",

@@ -67,6 +67,38 @@ namespace ExplorerNative
                         problem == null && fake.FaultsLeft == 0, $"{problem}; {fake.FaultsLeft} left");
                 }
 
+                // A big file over a line that keeps dropping: more drops than there
+                // are tries, each after more of the file has arrived.
+                var dropping = new FakeDrive();
+                var shaky = new DriveClient(dropping, 0.0005);
+                var home = dropping.AddFolder("Up");
+                int drops = 0;
+                dropping.OnPutBytes = (received, _) =>
+                {
+                    if (drops >= 9 || received < (drops + 1) * 512L * 1024) return Task.CompletedTask;
+                    drops++;
+                    throw new System.Net.Http.HttpRequestException("wire: the connection was reset");
+                };
+                string? stopped = null;
+                try { await shaky.UploadDetailed(big, "f", home, null, CancellationToken.None); }
+                catch (Exception ex) { stopped = ex.Message; }
+                check("Drive copy: a big upload that drops nine times, getting further each time, still finishes",
+                    stopped == null && drops == 9 && dropping.SessionsBegun == 1 &&
+                    dropping.Find(home, "f") is { } whole && dropping.Get(whole)!.Data.AsSpan().SequenceEqual(File.ReadAllBytes(big)),
+                    $"{stopped}; {drops} drops");
+
+                // One that gets no further still gives up.
+                var stuck = new FakeDrive();
+                var hopeless = new DriveClient(stuck, 0.0005);
+                var nowhere = stuck.AddFolder("Up");
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                bool gaveUp = false;
+                stuck.AddFault(new FakeDrive.Fault { Kind = "put", Times = 1000, Status = 0 });
+                try { await hopeless.UploadDetailed(big, "f", nowhere, null, limit.Token); }
+                catch (OperationCanceledException) { }
+                catch (Exception) { gaveUp = true; }
+                check("Drive copy: a big upload that gets nowhere still gives up", gaveUp && stuck.FaultsServed == 5, $"{stuck.FaultsServed} tries");
+
                 // Not for ever: an hour of waits, then the file fails.
                 var endless = new FakeDrive();
                 var patient = new DriveClient(endless, 0.0005);
@@ -1283,6 +1315,29 @@ namespace ExplorerNative
             Equal("\"mix\" finds Song (Remix).flac", "Song (Remix).flac", await Search("mix"));
             Equal("\"World\" finds HelloWorld.txt", "HelloWorld.txt", await Search("World"));
             Equal("\"tles\" finds Beatles.flac", "Beatles.flac", await Search("tles"));
+
+            // More of the account matches than a search shows, and what is wanted is in
+            // the folder being searched: it is found, whatever else matches elsewhere.
+            using (var many = new Rig())
+            {
+                many.Fake.NameSearchLikeGoogle = true;   // without it the fake lists no folders for the whole account
+                var before = many.Fake.AddFolder("Before");
+                for (int i = 0; i < 6; i++) many.Fake.AddFile($"mix {i}.flac", new byte[] { 1 }, When, before);
+                var here = many.Fake.AddFolder("Here");
+                many.Fake.AddFile("wanted mix.flac", new byte[] { 1 }, When, here);
+                var after = many.Fake.AddFolder("After");
+                for (int i = 0; i < 6; i++) many.Fake.AddFile($"other mix {i}.flac", new byte[] { 1 }, When, after);
+                many.Mount.Forget(many.Root);
+                many.Listed(many.Root);
+                await many.Drive.FolderSizeAsync(many.Root, cts.Token);
+                var inside = await many.Drive.SearchAsync(many.P("Here"), "mix", 3, cts.Token);
+                Check("a search in a folder finds what is there, however much matches in the rest of the drive",
+                    inside is { Truncated: false } && inside.Hits.Count == 1 && inside.Hits[0].Name == "wanted mix.flac",
+                    $"{inside?.Hits.Count} hits, cut {inside?.Truncated}");
+                var all = await many.Drive.SearchAsync(many.Root, "mix", 3, cts.Token);
+                Check("and one with more than can be shown shows that many and says so",
+                    all is { Truncated: true } && all.Hits.Count == 3, $"{all?.Hits.Count} hits, cut {all?.Truncated}");
+            }
 
             // The saved index carries the names, so a search after a restart is as good.
             var items = new[] { new DriveSizeItem("a", "root", 5, false, true, "Song (Remix).flac", When.Ticks) };

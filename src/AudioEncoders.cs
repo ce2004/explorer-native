@@ -119,7 +119,7 @@ namespace ExplorerNative
             try
             {
                 if (!string.Equals(Path.GetExtension(path), ".m4a", StringComparison.OrdinalIgnoreCase)) return false;
-                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var file = new FileStream(NameRules.ExactPath(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 const int Chunk = 2 * 1024 * 1024;
                 var buffer = new byte[(int)Math.Min(file.Length, Chunk)];
                 for (int pass = 0; pass < 2; pass++)

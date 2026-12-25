@@ -1,3 +1,9 @@
+7.5.4
+Bug fixed: if you edited an Apple Lossless file in a folder whose name ends in a dot (like "Backup."), saving could turn it into AAC, which loses quality, without asking. Now it asks which format to save in, as it does everywhere else.
+Bug fixed: if your connection dropped five times while a big file was uploading to Google Drive, the upload failed, even if it was getting further each time. Now it keeps going as long as it is getting somewhere.
+Bug fixed: if you searched in a Google Drive folder and more than 10,000 things in the rest of your Drive matched too, files in that folder could be missing from the results. Now they are found.
+Bug fixed: if a file being copied out of Google Drive had to be downloaded straight from Google, and Google asked Explorer Native to slow down, the file failed. Now it waits and tries again.
+
 7.5.3
 Bug fixed: if you ran a command on a whole drive from the command line, like ExplorerNative --do delete D:\, it opened the drive and ran on the first thing in it, so your first folder could be deleted. Now the drive itself is selected, and delete refuses it.
 Bug fixed: if a copy, move or conversion was meant to carry on after an update or restart, and a folder's name ended in a dot (like "Backup."), it waited five minutes and gave up. Now it carries on.
