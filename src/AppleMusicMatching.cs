@@ -128,20 +128,24 @@ namespace ExplorerNative
         }
 
         /// <summary>Commas, semicolons or tabs, whichever the first line uses most.</summary>
-        public static List<string[]> Parse(string text)
+        /// <param name="lines">Filled with the line of the file each row starts on: blank lines give no row, and a quoted field can hold several lines.</param>
+        public static List<string[]> Parse(string text, List<int>? lines = null)
         {
             text = text.TrimStart('﻿');
-            int end = text.IndexOfAny(new[] { '\r', '\n' });
-            var first = end < 0 ? text : text[..end];
+            var first = text.TrimStart('\r', '\n');
+            int end = first.IndexOfAny(new[] { '\r', '\n' });
+            if (end >= 0) first = first[..end];
             char separator = new[] { ',', ';', '\t' }.OrderByDescending(s => first.Count(c => c == s)).First();
 
             var rows = new List<string[]>();
             var row = new List<string>();
             var field = new StringBuilder();
             bool quoted = false;
+            int line = 1, rowLine = 1;
             for (int i = 0; i < text.Length; i++)
             {
                 char c = text[i];
+                if (c == '\r' || (c == '\n' && (i == 0 || text[i - 1] != '\r'))) line++;
                 if (quoted)
                 {
                     if (c != '"') field.Append(c);
@@ -164,8 +168,13 @@ namespace ExplorerNative
             {
                 row.Add(field.ToString());
                 field.Clear();
-                if (row.Any(f => f.Trim().Length > 0)) rows.Add(row.ToArray());
+                if (row.Any(f => f.Trim().Length > 0))
+                {
+                    rows.Add(row.ToArray());
+                    lines?.Add(rowLine);
+                }
                 row.Clear();
+                rowLine = line;
             }
         }
     }

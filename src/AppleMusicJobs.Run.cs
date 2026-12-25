@@ -25,7 +25,17 @@ namespace ExplorerNative
             private string Given(int at) => _asked.Given[at];
             private string DryWords => _asked.DryRun ? "Dry run, nothing was changed. " : "";
 
-            public Task<Outcome> GoAsync() => _asked.Job.Name switch
+            /// <summary>Whatever stops a job that has begun changing things, where its record is gets said.</summary>
+            public async Task<Outcome> GoAsync()
+            {
+                try { return await WorkAsync().ConfigureAwait(false); }
+                catch (AppleMusicException ex) when (_log != null)
+                {
+                    throw new AppleMusicException(ex.Message + LogSentence, ex.SignIn) { NotFound = ex.NotFound, Status = ex.Status };
+                }
+            }
+
+            private Task<Outcome> WorkAsync() => _asked.Job.Name switch
             {
                 "apple-list-playlists" => ListPlaylistsAsync(),
                 "apple-export-playlist" => ExportPlaylistAsync(),
@@ -158,6 +168,8 @@ namespace ExplorerNative
                     bool fresh = _log == null;
                     if (fresh) Directory.CreateDirectory(ChangesFolder);
                     var file = _log ?? Path.Combine(ChangesFolder, $"{DateTime.Now:yyyy-MM-dd HH-mm-ss-fff} {_asked.Job.Name} {FileName(p.Name)}.csv");
+                    // A playlist called "Mix (undone)" is not a change already undone.
+                    if (file.EndsWith(UndoneEnd, StringComparison.OrdinalIgnoreCase)) file = file[..^4] + "_.csv";
                     var lines = tracks.Select(t => Csv.Line(Row(t).Prepend(p.Id).Prepend(what)));
                     if (fresh) lines = lines.Prepend(Csv.Line(TrackColumns.Prepend("playlist id").Prepend("change")));
                     File.AppendAllLines(file, lines, new UTF8Encoding(fresh));
@@ -193,11 +205,16 @@ namespace ExplorerNative
                         last = await _client.PlaylistTracksAsync(p.Id, null, CancellationToken.None).ConfigureAwait(false);
                         failed = null;
                     }
-                    catch (AppleMusicException ex) when (!ex.SignIn) { failed = ex; continue; }
+                    catch (AppleMusicException ex)
+                    {
+                        failed = ex;
+                        if (ex.SignIn) break;   // it won't mend by waiting
+                        continue;
+                    }
                     if (expected(last)) return (last, true);
                 }
                 if (last == null || failed != null)
-                    throw new AppleMusicException($"{p.Name} was changed but couldn't be read again to check. {failed?.Message}{LogSentence}");
+                    throw new AppleMusicException($"{p.Name} was changed but couldn't be read again to check. {failed?.Message}", failed?.SignIn ?? false);
                 return (last, false);
             }
 

@@ -3266,6 +3266,40 @@ namespace ExplorerNative
                 Equal("metadata: it keeps its alternate data stream", "STREAM", stream);
                 Equal("metadata: it keeps its creation date", created.ToString("o"), File.GetCreationTimeUtc(copy).ToString("o"));
                 Equal("metadata: and its last-write date", written.ToString("o"), File.GetLastWriteTimeUtc(copy).ToString("o"));
+
+                // 7.5.6: folders kept none of theirs.
+                var tree = Path.Combine(src, "tree");
+                Directory.CreateDirectory(Path.Combine(tree, "in"));
+                Directory.CreateDirectory(Path.Combine(tree, "both"));
+                Directory.CreateDirectory(Path.Combine(dst, "tree", "both"));
+                File.WriteAllText(Path.Combine(tree, "in", "a.txt"), "A");
+                foreach (var hide in new[] { tree, Path.Combine(tree, "in"), Path.Combine(tree, "both") })
+                    File.SetAttributes(hide, File.GetAttributes(hide) | FileAttributes.Hidden);
+                bool Hidden(params string[] at) => File.GetAttributes(Path.Combine(at.Prepend(dst).ToArray())).HasFlag(FileAttributes.Hidden);
+
+                await FileOperations.RunAsync(new[] { tree }, dst, false, PasteConflictPolicy.AutoRename,
+                    4, 64, null, null, CancellationToken.None);
+                Check("metadata: a folder copied under a new name stays hidden", Hidden("tree (2)"));
+                Check("metadata: and so do the folders in it", Hidden("tree (2)", "in") && Hidden("tree (2)", "both"));
+                Check("metadata: with their files", File.Exists(Path.Combine(dst, "tree (2)", "in", "a.txt")));
+
+                await FileOperations.RunAsync(new[] { tree }, dst, false, PasteConflictPolicy.FillGaps,
+                    4, 64, null, null, CancellationToken.None);
+                Check("metadata: a folder new to a merge stays hidden", Hidden("tree", "in"));
+                Check("metadata: one that was there keeps what it had", !Hidden("tree") && !Hidden("tree", "both"));
+
+                var locked = Path.Combine(src, "locked");
+                Directory.CreateDirectory(Path.Combine(locked, "in"));
+                Directory.CreateDirectory(Path.Combine(dst, "locked"));
+                File.WriteAllText(Path.Combine(locked, "in", "b.txt"), "B");
+                File.SetAttributes(Path.Combine(locked, "in"), FileAttributes.Directory | FileAttributes.ReadOnly);
+                File.SetAttributes(locked, FileAttributes.Directory | FileAttributes.ReadOnly);
+                var merged = await FileOperations.RunAsync(new[] { locked }, dst, true, PasteConflictPolicy.FillGaps,
+                    4, 64, null, null, CancellationToken.None);
+                Check("metadata: a read-only folder moved into another is not left behind",
+                    !Directory.Exists(locked) && File.Exists(Path.Combine(dst, "locked", "in", "b.txt")), string.Join(" | ", merged.Errors));
+                if (Directory.Exists(Path.Combine(dst, "locked", "in")))
+                    File.SetAttributes(Path.Combine(dst, "locked", "in"), FileAttributes.Directory);
             }
             finally { Remove(root); }
         }

@@ -153,7 +153,7 @@ namespace ExplorerNative
         /// routed through here to be renamed, silently lost folders that the very
         /// same paste would have kept a moment earlier.
         /// </summary>
-        private sealed record PlannedDirectory(string Destination);
+        private sealed record PlannedDirectory(string Source, string Destination);
 
         public static async Task<FileOpResult> RunAsync(
             IReadOnlyList<string> sources,
@@ -342,8 +342,13 @@ namespace ExplorerNative
                 if (token.IsCancellationRequested) break;
                 try
                 {
-                    Directory.CreateDirectory(NameRules.ExactPath(directory.Destination));
+                    var folder = NameRules.ExactPath(directory.Destination);
+                    bool there = Directory.Exists(folder);
+                    Directory.CreateDirectory(folder);
                     made.TryAdd(directory.Destination, 0);
+                    // Hidden and the rest, as robocopy's own /DCOPY:DA keeps
+                    // them. A folder merged into keeps what it had.
+                    if (!there) CopyAttributes(NameRules.ExactPath(directory.Source), folder);
                 }
                 catch (Exception ex)
                 {
@@ -683,7 +688,7 @@ namespace ExplorerNative
 
                     // The root itself, so copying an entirely empty folder still
                     // produces a folder rather than nothing at all.
-                    directories.Add(new PlannedDirectory(destRoot));
+                    directories.Add(new PlannedDirectory(source, destRoot));
                     extras?.MovedFolders.Add(source);
 
                     // One walk for the folders and the files, with each file's
@@ -708,7 +713,7 @@ namespace ExplorerNative
                     foreach (var directory in foundDirectories)
                     {
                         var relative = Path.GetRelativePath(source, directory);
-                        directories.Add(new PlannedDirectory(Path.Combine(destRoot, relative)));
+                        directories.Add(new PlannedDirectory(directory, Path.Combine(destRoot, relative)));
                     }
 
                     bool rename = move && SameVolume(source, destRoot);
@@ -1222,13 +1227,19 @@ namespace ExplorerNative
             }
             catch { }
 
+            CopyAttributes(from, to);
+        }
+
+        /// <summary>Best effort: a filesystem that can't hold an attribute still has the file or folder.</summary>
+        private static void CopyAttributes(string from, string to)
+        {
             try
             {
                 var current = File.GetAttributes(to);
                 var wanted = (current & ~KeptAttributes) | (File.GetAttributes(from) & KeptAttributes);
                 if (wanted != current) File.SetAttributes(to, wanted);
             }
-            catch { }
+            catch (Exception ex) { Diag.Note(ex); }
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -1374,7 +1385,21 @@ namespace ExplorerNative
             for (int i = folders.Count - 1; i >= 0; i--)
             {
                 var folder = folders[i];
-                try { Directory.Delete(folder, recursive: false); }
+                try
+                {
+                    // Windows refuses to delete a read-only folder, empty or
+                    // not, and one with its own icon is read-only.
+                    var attributes = File.GetAttributes(folder);
+                    bool readOnly = attributes.HasFlag(FileAttributes.ReadOnly);
+                    if (readOnly) File.SetAttributes(folder, attributes & ~FileAttributes.ReadOnly);
+                    try { Directory.Delete(folder, recursive: false); }
+                    catch when (readOnly)
+                    {
+                        try { File.SetAttributes(folder, attributes); } catch (Exception ex) { Diag.Note(ex); }
+                        throw;
+                    }
+                }
+                catch (FileNotFoundException) { }
                 catch (DirectoryNotFoundException) { }
                 catch (IOException) when (Directory.Exists(folder) && System.Linq.Enumerable.Any(Directory.EnumerateFileSystemEntries(folder))) { }
             }

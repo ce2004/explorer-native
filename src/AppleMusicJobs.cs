@@ -241,7 +241,8 @@ namespace ExplorerNative
         /// </summary>
         internal static List<Wanted> ReadWanted(string text)
         {
-            var rows = Csv.Parse(text);
+            var lines = new List<int>();
+            var rows = Csv.Parse(text, lines);
             if (rows.Count == 0) throw new AppleMusicException("The file is empty.");
             var head = rows[0].Select(AppleMusicMatching.Fold).ToList();
             int Column(params string[] names) => names.Select(n => head.IndexOf(n)).FirstOrDefault(i => i >= 0, -1);
@@ -257,7 +258,7 @@ namespace ExplorerNative
             for (int i = 1; i < rows.Count; i++)
             {
                 string At(int column) => column >= 0 && column < rows[i].Length ? rows[i][column].Trim() : "";
-                wanted.Add(new Wanted(i + 1, At(title), At(artist), At(album), Milliseconds(At(duration)), At(isrc), At(catalog),
+                wanted.Add(new Wanted(lines[i], At(title), At(artist), At(album), Milliseconds(At(duration)), At(isrc), At(catalog),
                     At(library).StartsWith("i.", StringComparison.Ordinal) ? At(library) : "", At(video).Equals("yes", StringComparison.OrdinalIgnoreCase)));
             }
             if (wanted.Count == 0) throw new AppleMusicException("The file has no songs in it.");

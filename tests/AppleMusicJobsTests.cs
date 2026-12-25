@@ -222,6 +222,10 @@ namespace ExplorerNative
                 spotify is { Title: "Closer", Artist: "Zedd, Alessia", Album: "Best", DurationMs: 200123, Isrc: "US1" }, spotify.ToString());
             var tabs = AppleMusicJobs.ReadWanted("artist\ttitle\tduration\nAdele\tHello\t4:55")[0];
             _check("apple csv: tabs and minutes too", tabs is { Title: "Hello", DurationMs: 295000 }, tabs.ToString());
+            var spaced = AppleMusicJobs.ReadWanted("\r\n\r\ntitle\tartist\r\n\r\nHello\tAdele\r\n\"Two\nlines\"\tB\r\n\r\nLast\tC");
+            _equal("apple csv: line numbers count blank lines and lines inside quotes", "5,6,9", string.Join(",", spaced.Select(w => w.Line)));
+            _equal("apple csv: and plain files still count from the first song on line 2", "2,3",
+                string.Join(",", AppleMusicJobs.ReadWanted("title,artist\nA,B\nC,D\n").Select(w => w.Line)));
             string why = "";
             try { AppleMusicJobs.ReadWanted("Hello,Adele\nX,Y"); } catch (AppleMusicException ex) { why = ex.Message; }
             _check("apple csv: no column names is said, not guessed", why.Contains("title and artist"), why);
@@ -513,6 +517,32 @@ namespace ExplorerNative
             _check("apple undo: what went back in is not counted again", dry.Changes == 1, dry.Summary);
             done = await Do("apple-undo");
             _check("apple undo: run again, it adds only the rest", !done.Failed && Now(apple) == "i.a,i.b,i.a,i.b", done.Summary + Now(apple));
+
+            // 7.5.6: a playlist's own name can end like the record of an undone change.
+            foreach (var called in new[] { "Mix (undone)", "(Undone)" })
+            {
+                apple = Fresh();
+                apple.Playlist("p.1", called, true, "i.a", "i.a");
+                await Do("apple-remove-duplicates", called);
+                done = await Do("apple-undo");
+                _check($"apple undo: a change to a playlist called {called} can be undone", !done.Failed && Now(apple) == "i.a,i.a", done.Summary + Now(apple));
+            }
+
+            // 7.5.6: the sign-in ending after the change still says where its record is.
+            apple = Fresh();
+            apple.Playlist("p.from", "From", true, "i.a");
+            apple.Playlist("p.1", "Mix", true, "i.b");
+            bool sent = false;
+            apple.Instead = req =>
+            {
+                if (sent) return Say(401);
+                sent = req.Method == HttpMethod.Post;
+                return null;
+            };
+            var ended = await Refusal(() => Do("apple-copy-playlist", "From", "Mix"));
+            apple.Instead = null;
+            _check("apple jobs: a sign-in that ends part-way still says where the record is",
+                ended.Contains("sign-in") && ended.Split("The record of changes is ").Length == 2 && ended.Contains("apple-copy-playlist"), ended);
 
             // The list saved when a playlist is deleted is not a change, whatever the playlist was called.
             apple = Fresh();

@@ -1,3 +1,10 @@
+7.5.6
+Bug fixed: if you copied or moved a folder and it was given a new name because one was there already, or was merged into the one there, new folders lost settings like hidden. Now they keep them.
+Bug fixed: if you moved a read-only folder into one with the same name, the old folder was left behind, empty. Now it goes.
+Bug fixed: if a file of songs for Apple Music had blank lines in it, the report gave the wrong line numbers. Now they match the file.
+Bug fixed: if an Apple Music playlist's own name ended in "(undone)", changes to it couldn't be undone. Now they can. This works for changes made from this version on.
+Bug fixed: if your Apple Music sign-in ended while a playlist was being changed, you weren't told where the record of the changes was. Now you are.
+
 7.5.5
 Bug fixed: if you copied a folder with links to other places inside it, the links were left out and Explorer Native only said Copy complete. Now it also says how many links were left out.
 Bug fixed: a command given files from different folders only used the ones in the first folder, and still answered ok. Now it does nothing and tells you why. Run it once for each folder.
