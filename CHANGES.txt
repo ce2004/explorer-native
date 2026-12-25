@@ -1,3 +1,10 @@
+7.5.2
+Bug fixed: if you moved a folder whose name ends in a dot (like "Backup.") to Google Drive while a folder without the dot ("Backup") was beside it, the files in the wrong folder were sent and then deleted from your PC. Now only the folder you chose is moved. The same goes for names that end in a space, and for files.
+Bug fixed: folder sync mixed up names like "Backup." and "Backup" on your PC. Now names ending in a dot or a space are left out, and it tells you which ones to rename.
+Bug fixed: when copying a file out of Google Drive had to fall back to downloading it straight from Google, it always failed for files with very long names. Now it works.
+Bug fixed: if a program asked for a file on the Google Drive letter that had just been added on the web, while another program was looking in the same folder, it could be told there was no such file. Now it is found.
+Bug fixed: if a shared folder could not be read all the way through, people connected over FTP or SFTP got part of the list as if it were everything. Now their program gets an error.
+
 7.5.1
 Bug fixed: if a USB drive or network drive disappeared while you were deleting from it, Explorer Native said everything was deleted. In a synced folder, the copies on Google Drive could then go to the trash too. Now only files that are really gone count as deleted.
 Bug fixed: if you copied files and one had a name starting with a dash, such as "- Intro.mp3", the whole copy could fail. Now it copies like any other file.

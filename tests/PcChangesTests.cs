@@ -23,6 +23,39 @@ namespace ExplorerNative
         private static readonly DateTime T0 = new(2025, 3, 1, 12, 0, 0, DateTimeKind.Utc);
 
         /// <summary>
+        /// Windows drops a dot or a space at the end of a name from an ordinary
+        /// path, so what the walk found as "report." was then opened as "report".
+        /// </summary>
+        internal static void DottedNamesOnPc()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "en-dots-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(root, "Backup"));
+                Directory.CreateDirectory(NameRules.LiteralPath(Path.Combine(root, "Backup.")));
+                File.WriteAllText(Path.Combine(root, "Backup", "theirs.txt"), "theirs");
+                File.WriteAllText(NameRules.LiteralPath(Path.Combine(root, "Backup.") + @"\mine.txt"), "mine");
+                File.WriteAllText(Path.Combine(root, "report"), "plain");
+                File.WriteAllText(NameRules.LiteralPath(Path.Combine(root, "report.")), "dotted");
+
+                var skips = new SyncSkips();
+                var left = new List<string>();
+                var files = DriveMonitor.ScanLocal(root, true, skips, left);
+                Check("folder sync does not take a folder ending in a dot for the one without it",
+                    files.Count == 2 && files.ContainsKey("Backup/theirs.txt") && files.ContainsKey("report"),
+                    string.Join(", ", files.Keys));
+                Check("it leaves such names out as being there, so nothing under them reads as deleted",
+                    skips.Covers("Backup./mine.txt") && skips.Covers("report.") && !skips.Covers("Backup/theirs.txt"));
+                Check("and lists them to be said", left.OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(new[] { "Backup./", "report." }),
+                    string.Join(", ", left));
+                Check("the sentence names the item and what to do about it",
+                    DriveMonitor.UnusableOnPc(new[] { "Backup./" }) ==
+                    "Backup. on the PC was left out, because its name ends in a dot or a space. Rename it, and it syncs");
+            }
+            finally { try { Directory.Delete(NameRules.LiteralPath(root), true); } catch { } }
+        }
+
+        /// <summary>
         /// A walk on several threads finds exactly what one thread does: the
         /// same files with the same sizes and times, the same hidden things
         /// left out, the same clashing names.
@@ -86,6 +119,7 @@ namespace ExplorerNative
         public static async Task RunAll(Action<string, bool, string?> check)
         {
             _check = check;
+            DottedNamesOnPc();
             Console.WriteLine("Only the PC folders that changed: partial scans, the change journal, the watcher:");
 
             var previous = Settings.OverrideAppDataDir;

@@ -1211,8 +1211,22 @@ namespace ExplorerNative
                 try { attributes = entry.Attributes; }
                 catch { skipped?.File(relative); skipped?.Folder(relative); continue; }
 
-                // Two spellings of one name: both left out, file or folder.
                 bool isFolder = (attributes & FileAttributes.Directory) != 0;
+
+                // A name ending in a dot or a space, left out as the Drive scan
+                // leaves it out: an ordinary path drops the dot, so "report." was
+                // opened and sent as "report", and Drive's side of it, never
+                // listed, could read as deleted.
+                if (entry.Name[^1] is '.' or ' ')
+                {
+                    if (isFolder && !subfolders) continue;
+                    if (isFolder) skipped?.Folder(relative);
+                    else skipped?.File(relative);
+                    if ((attributes & leftOut) == 0) clashing?.Add(relative + (isFolder ? "/" : ""));
+                    continue;
+                }
+
+                // Two spellings of one name: both left out, file or folder.
                 if (!(isFolder && !subfolders) &&
                     spellings.TryGetValue(entry.Name, out var all) && all.Count > 1)
                 {

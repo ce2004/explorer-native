@@ -162,7 +162,9 @@ namespace ExplorerNative
         /// What a client is shown in a folder: everything, hidden and system
         /// files included, except names it could never ask for, links that
         /// leave the folder, and uploads still arriving. Opening the folder
-        /// throws; trouble part way through just ends the list.
+        /// throws, and so does trouble part way through: a list that simply
+        /// ended there was sent as the whole of it, and a program mirroring the
+        /// folder took everything after that for deleted.
         /// </summary>
         public static IEnumerable<ServedEntry> List(string root, string folder)
         {
@@ -174,16 +176,16 @@ namespace ExplorerNative
             return Rows(fullRoot, rows);
         }
 
-        private static IEnumerable<ServedEntry> Rows(string fullRoot, IEnumerator<FileSystemInfo> rows)
+        internal static IEnumerable<ServedEntry> Rows(string fullRoot, IEnumerator<FileSystemInfo> rows)
         {
             try
             {
                 while (true)
                 {
                     ServedEntry entry;
+                    if (!rows.MoveNext()) break;
                     try
                     {
-                        if (!rows.MoveNext()) break;
                         FileSystemInfo row = rows.Current;
                         if (!IsSafeName(row.Name) || IsTempName(row.Name)) continue;
                         if ((row.Attributes & FileAttributes.ReparsePoint) != 0 && LinkLeaves(fullRoot, row.FullName, row.Attributes)) continue;
@@ -193,8 +195,6 @@ namespace ExplorerNative
                             row.LastWriteTimeUtc, row.CreationTimeUtc);
                     }
                     catch (FileNotFoundException) { continue; }     // deleted while we were listing
-                    catch (IOException) { break; }
-                    catch (UnauthorizedAccessException) { break; }
                     yield return entry;
                 }
             }

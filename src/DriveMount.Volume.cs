@@ -422,6 +422,7 @@ namespace ExplorerNative
         internal static TimeSpan MissRelistAfter = TimeSpan.FromSeconds(30);
 
         private readonly ConcurrentDictionary<string, long> _missRelisted = new();
+        private readonly ConcurrentDictionary<string, object> _missGates = new();
         private readonly ConcurrentDictionary<string, byte> _refreshing = new();
 
         /// <summary>
@@ -478,15 +479,23 @@ namespace ExplorerNative
             if (status != WinFsp.Success) return status == WinFsp.ObjectNameNotFound ? WinFsp.ObjectPathNotFound : status;
 
             var row = RowIn(parent, leaf);
-            if (row == null && relistOnMiss && !listedNow && !_drive.Health.IsOffline && !ListedRecently(parent, MissRelistAfter))
+            if (row == null && relistOnMiss && !listedNow && !_drive.Health.IsOffline)
             {
-                long now = Environment.TickCount64;
-                if (!_missRelisted.TryGetValue(parent, out var at) || now - at > MissRelistAfter.TotalMilliseconds)
+                // One at a time for a folder. A second program asking while the
+                // first one's miss was listing the folder found the listing
+                // already spoken for, and was told there was no such file.
+                lock (_missGates.GetOrAdd(parent, _ => new object()))
                 {
-                    _missRelisted[parent] = now;
-                    ForgetKey(parent);
-                    try { PopulateKey(parent, interactive: true); } catch (Exception ex) { Diag.Note(ex); }
                     row = RowIn(parent, leaf);
+                    long now = Environment.TickCount64;
+                    if (row == null && !ListedRecently(parent, MissRelistAfter) &&
+                        (!_missRelisted.TryGetValue(parent, out var at) || now - at >= MissRelistAfter.TotalMilliseconds))
+                    {
+                        _missRelisted[parent] = now;
+                        ForgetKey(parent);
+                        try { PopulateKey(parent, interactive: true); } catch (Exception ex) { Diag.Note(ex); }
+                        row = RowIn(parent, leaf);
+                    }
                 }
             }
             if (row == null) return WinFsp.ObjectNameNotFound;
@@ -497,7 +506,7 @@ namespace ExplorerNative
         }
 
         private bool ListedRecently(string key, TimeSpan within) =>
-            _listedAt.TryGetValue(key, out var at) && Environment.TickCount64 - at <= within.TotalMilliseconds;
+            _listedAt.TryGetValue(key, out var at) && Environment.TickCount64 - at < within.TotalMilliseconds;
 
         /// <summary>
         /// Lists a folder again behind an answer already given from its old

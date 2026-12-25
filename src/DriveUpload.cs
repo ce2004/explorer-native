@@ -255,9 +255,14 @@ namespace ExplorerNative
             // inside it. The second gets a free name, as a paste gives it.
             var topNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var source in sources)
+            foreach (var given in sources)
             {
-                if (string.IsNullOrWhiteSpace(source)) continue;
+                if (string.IsNullOrWhiteSpace(given)) continue;
+
+                // Exact here and for everything found below, and kept so in the
+                // work: to an ordinary call "Backup." is "Backup", so a move sent
+                // that folder's files and then deleted them.
+                var source = NameRules.ExactPath(given);
 
                 bool isFolder;
                 try { isFolder = Directory.Exists(source); }
@@ -334,14 +339,14 @@ namespace ExplorerNative
 
                     if ((attributes & FileAttributes.Directory) != 0)
                     {
-                        queue.Enqueue((entry.FullName, relative + "\\" + entry.Name));
+                        queue.Enqueue((NameRules.ExactPath(entry.FullName), relative + "\\" + entry.Name));
                         continue;
                     }
 
                     long size = 0;
                     try { size = ((FileInfo)entry).Length; } catch { }
 
-                    files.Add(new UploadFile(entry.FullName, relative, size));
+                    files.Add(new UploadFile(NameRules.ExactPath(entry.FullName), relative, size));
                     total += size;
                 }
             }
@@ -1083,8 +1088,9 @@ namespace ExplorerNative
 
                     try
                     {
-                        if (!Directory.EnumerateFileSystemEntries(directory).Any())
-                            Directory.Delete(directory);
+                        var exact = NameRules.ExactPath(directory);
+                        if (!Directory.EnumerateFileSystemEntries(exact).Any())
+                            Directory.Delete(exact);
                     }
                     catch { }
                 }

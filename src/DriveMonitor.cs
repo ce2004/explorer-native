@@ -2534,7 +2534,10 @@ namespace ExplorerNative
                 if (unusable.Count > 0) left.Add(UnusableNames(unusable));
                 if (tally.Twins.Count > 0) left.Add(TwinNames(tally.Twins));
                 if (clashing.Count > 0) left.Add(ClashingNames(clashing));
-                if (localClashing.Count > 0) left.Add(ClashingOnPc(localClashing));
+                var unusableHere = localClashing.Where(n => NameRules.NeedsLiteralPath(n.Replace('/', '\\'))).ToList();
+                var clashingHere = localClashing.Except(unusableHere).ToList();
+                if (unusableHere.Count > 0) left.Add(UnusableOnPc(unusableHere));
+                if (clashingHere.Count > 0) left.Add(ClashingOnPc(clashingHere));
                 // A file that is only open somewhere is shown, not said: it sorts itself out.
                 Finish(pair, state, string.Join(". ", left), announce: left.Count > (tally.InUse.Count > 0 ? 1 : 0), synced: true);
                 return;
@@ -2675,6 +2678,17 @@ namespace ExplorerNative
                   "written a different way"
                 : $"{names.Count} items on the PC were left out, because Google Drive would see other items in " +
                   $"their folders as the same names: {list}";
+        }
+
+        /// <summary>"report. on the PC was left out, because its name ends in a dot or a space".</summary>
+        internal static string UnusableOnPc(IReadOnlyList<string> names)
+        {
+            const int shown = 5;
+            var plain = names.Select(n => n.TrimEnd('/')).ToList();
+            var list = string.Join(", ", plain.Take(shown)) + (plain.Count > shown ? $" and {plain.Count - shown} more" : "");
+            return plain.Count == 1
+                ? $"{plain[0]} on the PC was left out, because its name ends in a dot or a space. Rename it, and it syncs"
+                : $"{plain.Count} items on the PC were left out, because their names end in a dot or a space: {list}. Rename them, and they sync";
         }
 
         /// <summary>"2 files in Google Drive were left out, because Windows cannot use their names: a:b, x\y".</summary>

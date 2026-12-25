@@ -260,6 +260,39 @@ namespace ExplorerNative
             Check("a file made on the web opens by path straight away",
                 File.Exists(rig.P("Docs", "fresh.txt")) && File.ReadAllText(rig.P("Docs", "fresh.txt")) == "made on the web");
 
+            // Two programs asking at once: one asks for a name that is not there,
+            // which lists the folder again, and while that runs another asks for
+            // a file just made on the web. It was told there was no such file.
+            var missAfter = DriveMount.MissRelistAfter;
+            DriveMount.MissRelistAfter = TimeSpan.FromMilliseconds(300);
+            try
+            {
+                Thread.Sleep(500);
+                rig.Drive.AddFile("fresh2.txt", Encoding.UTF8.GetBytes("made on the web"), DateTime.UtcNow, rig.Docs);
+                rig.Drive.OnList = (_, ct) => Task.Delay(1000, ct);
+                var first = Task.Run(() => File.Exists(rig.P("Docs", "no such file.txt")));
+                Thread.Sleep(250);
+                bool second = File.Exists(rig.P("Docs", "fresh2.txt"));
+                Check("a file made on the web is found while another program's miss is listing the folder", second);
+                Check("and the name that is not there still is not", !first.GetAwaiter().GetResult());
+            }
+            finally
+            {
+                rig.Drive.OnList = null;
+                DriveMount.MissRelistAfter = missAfter;
+            }
+
+            // A download straight from Google was written under the file's own name
+            // with more on the end, past the 255 characters Windows allows.
+            var longest = Path.Combine(Path.GetTempPath(), new string('n', 250) + ".flac");
+            var partial = GoogleDrive.PartialBeside(longest);
+            bool written = false;
+            try { File.WriteAllText(partial, "x"); written = true; }
+            catch (IOException) { }
+            finally { try { File.Delete(partial); } catch { } }
+            Check("a file with the longest name Windows allows can be downloaded out of Drive",
+                written && Path.GetDirectoryName(partial) == Path.GetDirectoryName(longest), Path.GetFileName(partial));
+
             // Contents changed on the web: the next listing lets the old download go.
             rig.Drive.Edit(rig.Notes, Encoding.UTF8.GetBytes("changed on the web\r\n"), DateTime.UtcNow);
             rig.Mount.Forget(rig.P("Docs"));

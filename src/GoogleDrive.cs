@@ -1126,6 +1126,14 @@ namespace ExplorerNative
             return why;
         }
 
+        /// <summary>
+        /// Where a download out of Drive is written until it is whole. A short
+        /// name of its own: the file's name with more on the end passed Windows'
+        /// 255 characters, so a file with a long name always failed here.
+        /// </summary>
+        internal static string PartialBeside(string destination) =>
+            Path.Combine(Path.GetDirectoryName(destination) ?? "", ConnectFiles.PartialName());
+
         private async Task<string?> DownloadOutOnceAsync(string source, string destination,
             Action<long>? moved, CancellationToken token)
         {
@@ -1139,9 +1147,10 @@ namespace ExplorerNative
             // Its read-ahead from the failed copy stops, so the line is this download's.
             try { mount.ReleaseFile(id); } catch { }
 
+            // Exact: inside "Backup." a plain path wrote into "Backup".
+            destination = NameRules.ExactPath(destination);
             var folder = Path.GetDirectoryName(destination);
-            var partial = Path.Combine(folder ?? "", "." + Path.GetFileName(destination) + ".partial-" +
-                                                    Guid.NewGuid().ToString("N")[..8]);
+            var partial = PartialBeside(destination);
             try
             {
                 var remote = await client.FileNow(id, token).ConfigureAwait(false);

@@ -314,6 +314,27 @@ namespace ExplorerNative
                 up.Errors.Count == 0 && !File.Exists(readOnly) && fake.Find(target, "read only.txt") != null,
                 string.Join(" | ", up.Errors));
 
+            // "Backup." beside "Backup": Windows drops the dot from an ordinary
+            // path, so moving the first sent the second's files and deleted them.
+            // The same for a dotted folder and file further down.
+            var plain = Path.Combine(local, "Backup");
+            var dotted = NameRules.LiteralPath(plain + ".");
+            Directory.CreateDirectory(plain);
+            Directory.CreateDirectory(dotted);
+            Directory.CreateDirectory(dotted + @"\Vol.");
+            Directory.CreateDirectory(dotted + @"\Vol");
+            File.WriteAllText(Path.Combine(plain, "keep.txt"), "the other folder's");
+            File.WriteAllText(dotted + @"\mine.txt", "mine");
+            File.WriteAllText(dotted + @"\Vol.\deep.", "deep");
+            File.WriteAllText(dotted + @"\Vol\deep", "not this one");
+            up = await Send(true, plain + ".");
+            Check("moving a folder whose name ends in a dot to Drive leaves the folder without the dot alone",
+                File.Exists(Path.Combine(plain, "keep.txt")) && Directory.Exists(plain),
+                string.Join(" | ", up.Errors));
+            Check("and what is in the dotted folder is what goes up",
+                up.FilesUploaded == 3 && !Directory.Exists(dotted) && up.Errors.Count == 0,
+                $"{up.FilesUploaded} sent, dotted there {Directory.Exists(dotted)} {string.Join(" | ", up.Errors)}");
+
             // One another program holds without sharing delete: copied, kept, and said.
             var held = Path.Combine(local, "held.txt");
             File.WriteAllText(held, "held");

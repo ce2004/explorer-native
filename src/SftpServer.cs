@@ -1439,7 +1439,15 @@ namespace ExplorerNative
                         DateTime now = DateTime.Now;
                         while (count < 100 && names.Length < 16 * 1024)
                         {
-                            if (!handle.Rows.MoveNext()) { handle.RowsDone = true; break; }
+                            bool more;
+                            try { more = handle.Rows.MoveNext(); }
+                            catch
+                            {
+                                // Asked again, the broken list would read as finished.
+                                handle.Dispose();
+                                throw;
+                            }
+                            if (!more) { handle.RowsDone = true; break; }
                             ServedEntry row = handle.Rows.Current;
                             names.Str(row.Name).Str(LongName(row, now));
                             Attributes(names, row);

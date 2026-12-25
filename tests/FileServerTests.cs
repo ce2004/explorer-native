@@ -195,6 +195,19 @@ namespace ExplorerNative
             Equal("and lands beside its target", share, Path.GetDirectoryName(temp) ?? "");
             File.Delete(temp);
 
+            // The drive goes away part way through a folder: the list must fail,
+            // or a program mirroring the folder takes the rest for deleted.
+            static IEnumerator<FileSystemInfo> CutOff(string folder)
+            {
+                yield return new DirectoryInfo(Path.Combine(folder, "sub"));
+                throw new IOException("The device is not ready.");
+            }
+            int before = 0;
+            bool failed = false;
+            try { foreach (var _ in ServedFolder.Rows(share, CutOff(share))) before++; }
+            catch (IOException) { failed = true; }
+            Check("a folder that cannot be read to the end is an error, not a short list", failed && before == 1, $"failed {failed}, {before} rows");
+
             Check("the same secret matches", ServedFolder.SameSecret("abc", "abc"));
             Check("a different one does not", !ServedFolder.SameSecret("abc", "abd") && !ServedFolder.SameSecret("abc", "abcd") && !ServedFolder.SameSecret("", "abc"));
         }

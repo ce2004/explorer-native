@@ -48,3 +48,4 @@ Found by comparing the code pair's records with its PC folder and reading its hi
 - `Soon` waited for three quiet seconds with no limit, so a build writing files kept the pass from starting: `BurstMost` (12 s) from the first change.
 - `SettleTime` is 5 s (was 10); a file still open for writing waits whatever its age.
 - Tests in SyncHardeningTests (`HiddenThingsSyncTests`, `ManyDeletesGoTogetherTests`). The sync tests that used Hidden to mean "left out" now use System.
+- 7.5.2: a PC name ending in a dot or a space is left out by `ScanLocalFolder`, as the Drive scan always left it out (`NameRules.IsUsableName`): marked in the skips so nothing under it reads as deleted, and put in the local clashing list, from which `FinishPass` says it through `UnusableOnPc`. An ordinary path drops the dot, so what the walk found as "report." was opened and sent as "report". Tests: `DottedNamesOnPc` (group pcchanges).
