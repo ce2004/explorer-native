@@ -63,13 +63,18 @@ namespace ExplorerNative
     /// they were. Not copied, not failed, and said so rather than counted as
     /// either.
     /// </param>
+    /// <param name="LinksLeftOut">
+    /// Links found inside folders being copied. They are never followed, so what
+    /// they lead to is not in the copy, and that is said.
+    /// </param>
     public sealed record TransferResult(
         int Copied,
         int Failed,
         bool Cancelled,
         IReadOnlyList<string> Errors,
         ConflictOutcomes? Conflicts = null,
-        int AlreadyThere = 0)
+        int AlreadyThere = 0,
+        int LinksLeftOut = 0)
     {
         /// <summary>Never null, so a caller can read it without a guard.</summary>
         public ConflictOutcomes Collisions => Conflicts ?? ConflictOutcomes.None;
@@ -539,6 +544,11 @@ namespace ExplorerNative
             // them.
             int managedAlreadyThere = 0;
 
+            // Links a copy left out: the managed engine's count, and then those
+            // the planning walk below finds, which robocopy's /XJ skips without
+            // counting them as anything ("Copy complete" was said over them).
+            int linksLeftOut = 0;
+
             // Progress for the managed engine's phases (keep both, a second
             // source of one name, dotted folders and Replace). They reported
             // nothing at all, and robocopy's ticker is not running yet, so a 20GB
@@ -602,9 +612,11 @@ namespace ExplorerNative
                 managedTicker.Change(250, 250);
                 try
                 {
-                    return await FileOperations.RunAsync(
+                    var ran = await FileOperations.RunAsync(
                         list, destinationDir, move, policy,
                         threads, bufferKilobytes, managedSink, null, token, reserved: reserved, pause: pause);
+                    Interlocked.Add(ref linksLeftOut, ran.LinksLeftOut);
+                    return ran;
                 }
                 finally
                 {
@@ -853,7 +865,7 @@ namespace ExplorerNative
             }
 
             if (clean.Count == 0)
-                return new TransferResult(managedFiles, failed, false, errors, Collisions(), managedAlreadyThere);
+                return new TransferResult(managedFiles, failed, false, errors, Collisions(), managedAlreadyThere, linksLeftOut);
 
             // Each refusal is a failure: "cannot copy a folder into itself" for
             // one of two folders went into the list and the other copied, and
@@ -866,7 +878,7 @@ namespace ExplorerNative
             var jobs = await Task.Run(() => BuildJobs(clean, destinationDir, errors, refusedSources));
             failed += errors.Count - beforeRefusals;
             if (jobs.Count == 0)
-                return new TransferResult(managedFiles, failed, false, errors, Collisions(), managedAlreadyThere);
+                return new TransferResult(managedFiles, failed, false, errors, Collisions(), managedAlreadyThere, linksLeftOut);
 
             // Totals are computed alongside the copy rather than before it, so a
             // huge tree does not sit silent while it is measured.
@@ -897,12 +909,15 @@ namespace ExplorerNative
                         if (Directory.Exists(NameRules.ExactPath(source)))
                         {
                             // Sizes from the listing, not a FileInfo per file.
-                            foreach (var (f, len) in SafeEnumerateSized(source))
+                            // A moved folder's links go with it; see MoveLinksLeftIn.
+                            var links = move ? null : new List<string>();
+                            foreach (var (f, len) in SafeEnumerateSized(source, links))
                             {
                                 Interlocked.Add(ref bytesTotal, len);
                                 Interlocked.Increment(ref itemsTotal);
                                 lock (sizeByName) { sizeByName[Path.GetFileName(f)] = len; plannedSize[Path.GetFileName(f)] = len; }
                             }
+                            if (links != null) Interlocked.Add(ref linksLeftOut, links.Count);
                         }
                         else if (File.Exists(NameRules.ExactPath(source)))
                         {
@@ -1699,7 +1714,7 @@ namespace ExplorerNative
                     FromGoogle: Volatile.Read(ref fellBack) == 1));
             }
 
-            return new TransferResult(copied, failed, false, errors, Collisions(), alreadyThere);
+            return new TransferResult(copied, failed, false, errors, Collisions(), alreadyThere, linksLeftOut);
         }
 
         /// <summary>
@@ -2915,7 +2930,8 @@ namespace ExplorerNative
         /// FileInfo per file and a DirectoryInfo per folder were a second round
         /// trip for every entry, and on a share each one is a network request.
         /// </summary>
-        private static IEnumerable<(string Path, long Length)> SafeEnumerateSized(string root)
+        private static IEnumerable<(string Path, long Length)> SafeEnumerateSized(string root,
+            List<string>? links = null)
         {
             var stack = new Stack<string>();
             stack.Push(root);
@@ -2947,14 +2963,23 @@ namespace ExplorerNative
                     // Only a reparse point can be a link, so only one is asked.
                     if (reparse)
                     {
-                        try { if (NameRules.IsLink(new DirectoryInfo(sub))) continue; }
-                        catch { continue; }
+                        try { if (NameRules.IsLink(new DirectoryInfo(sub))) { links?.Add(sub); continue; } }
+                        catch { links?.Add(sub); continue; }
                     }
                     stack.Push(NameRules.PlainPath(sub));
                 }
 
-                foreach (var (file, length, folder, _) in entries)
-                    if (!folder) yield return (NameRules.PlainPath(file), length);
+                foreach (var (file, length, folder, reparse) in entries)
+                {
+                    if (folder) continue;
+                    if (reparse && links != null)
+                    {
+                        // /XJ leaves file links out too.
+                        try { if (NameRules.IsLink(new FileInfo(file))) { links.Add(file); continue; } }
+                        catch (Exception ex) { Diag.Note(ex); }
+                    }
+                    yield return (NameRules.PlainPath(file), length);
+                }
             }
         }
 

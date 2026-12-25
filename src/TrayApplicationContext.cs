@@ -2954,13 +2954,19 @@ namespace ExplorerNative
                 _ => { if (_monitor != null && _monitor.AllPaused) Notify("sync.all", _monitor.PauseAll(false)); }, window: false);
             Commands.Register("web-app", "Open Preferences on the Web app page", _ =>
             {
-                if (_audioDialogOpen || _form?.PreferencesOpen == true) return;
+                if (_audioDialogOpen || _form?.PreferencesOpen == true)
+                    throw new Commands.Answer("Explorer Native has a dialog open. Close it and try again.", refused: true);
                 ShowWindow();
                 _form?.OpenPreferencesExternally("Web app");
             }, window: false);
             Commands.Register("quit", "Quit Explorer Native, asking first when something is unsaved", _ => Quit(ask: true), window: false);
             Commands.Register("play", "Play an audio file or a station: play <file>",
-                given => { if (given.Length > 0) PlayAudioFile(given[0]); }, window: false);
+                given =>
+                {
+                    if (given.Length == 0) throw new Commands.Answer("Say which file: play <file>.", refused: true);
+                    if (!PlayAudioFile(given[0]))
+                        throw new Commands.Answer("The audio player is turned off in Preferences, so nothing was played.", refused: true);
+                }, window: false);
             Commands.Register("repeat", "Apple Music: change repeat between off, all and this song",
                 _ => CycleAppleRepeat(), window: false);
             foreach (var each in AppleMusicJobs.All)
@@ -3051,6 +3057,10 @@ namespace ExplorerNative
             // Not underneath a dialog: it would run inside the dialog's own wait.
             foreach (Form open in Application.OpenForms)
                 if (open.Modal) return "Explorer Native has a dialog open. Close it and try again.";
+
+            if (command.ActsOnItems && Commands.SpreadRefusal(given
+                    .Select(g => AppleMusic.Is(g) ? g : NameRules.NormaliseLaunchPath(g)).Where(p => p.Length > 0)) is { } spread)
+                return spread;
 
             ShowWindow();
             _form!.RunCommandFromOutside(command, given);
@@ -3507,6 +3517,8 @@ namespace ExplorerNative
         /// <summary>A server turned on or off from a command; said either way.</summary>
         private void SetFileServer(FileServers.Kind kind, bool on)
         {
+            if (_form?.PreferencesOpen == true)
+                throw new Commands.Answer("Preferences is open. Close it and try again, or its OK would undo this.", refused: true);
             switch (kind)
             {
                 case FileServers.Kind.Smb: _settings.SmbServerEnabled = on; break;
@@ -3663,7 +3675,12 @@ namespace ExplorerNative
             // An audio editor's unsaved edits: quitting ends the process without
             // closing its window, so it never asked for itself.
             if (ask && !AudioEditorForm.ConfirmEndingEditors(_form is { IsDisposed: false } owner ? owner : null, "Quit")) return;
-                        if (ask && !ConfirmUnsavedDrive("closes", "Quit anyway?")) return;
+            if (ask && !ConfirmUnsavedDrive("closes", "Quit anyway?")) return;
+
+            // Each question waits in a message loop of its own, where an update's
+            // <exit> or the end of the session can do the whole quit. Answering
+            // Yes then ran it a second time over what had been disposed.
+            if (_quitting) return;
 
             // First, while the tray icon and the window are both still there to
             // say it with. Anything below this point has already taken away one

@@ -947,6 +947,8 @@ namespace ExplorerNative
                 notice = await FinishMoveOutOfDrive(job, paths, destination, result.Collisions, renamedAway, token);
             }
             var said = MoveOutSentence(notice, result.Collisions, result.AlreadyThere, move);
+            var links = TransferRules.LinksLeftOutSaid(result.LinksLeftOut).TrimStart('.', ' ');
+            if (links.Length > 0) said = said == null ? links + "." : said + " " + links + ".";
             if (said != null) job.Say(said);
         }
 

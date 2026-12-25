@@ -169,6 +169,17 @@ namespace ExplorerNative
             return path.StartsWith(@"\\", StringComparison.Ordinal) ? null : drives;
         }
 
+        /// <summary>
+        /// Why a command cannot be given these paths together, or null when it
+        /// can: a selection is made in one folder. The ones in any other folder
+        /// than the first path's were left out, and the answer was still "ok".
+        /// </summary>
+        internal static string? SpreadRefusal(IEnumerable<string> paths) =>
+            paths.Select(p => (FolderToSelectIn(p, "") ?? p).TrimEnd('\\'))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1
+                ? "Those are in different folders, so nothing was done. Run the command once for each folder."
+                : null;
+
         /// <summary>The window is being built again: its commands are made again with it.</summary>
         public static void ForgetWindow()
         {

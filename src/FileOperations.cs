@@ -83,7 +83,8 @@ namespace ExplorerNative
         int Failed,
         bool Cancelled,
         IReadOnlyList<string> Errors,
-        ConflictOutcomes? Conflicts = null)
+        ConflictOutcomes? Conflicts = null,
+        int LinksLeftOut = 0)
     {
         /// <summary>Never null, so a caller can read it without a guard.</summary>
         public ConflictOutcomes Collisions => Conflicts ?? ConflictOutcomes.None;
@@ -513,7 +514,8 @@ namespace ExplorerNative
             }
 
             progress?.Report(new FileOpProgress(totalBytes, totalBytes, totalItems, totalItems, ""));
-            return new FileOpResult(succeeded, skipped, failed, false, new List<string>(errors), conflicts.Snapshot());
+            return new FileOpResult(succeeded, skipped, failed, false, new List<string>(errors), conflicts.Snapshot(),
+                extras.LinksLeftOut);
         }
 
         private static List<(int Start, int End)> RunsByFolder(List<PlannedCopy> plan) =>
@@ -590,6 +592,9 @@ namespace ExplorerNative
 
             /// <summary>Files Fill gaps left alone because a merged folder already had them.</summary>
             public int AlreadyThere;
+
+            /// <summary>Folder links inside folders being copied: not followed, so not copied, and said.</summary>
+            public int LinksLeftOut;
         }
 
         private static List<PlannedCopy> BuildPlan(
@@ -698,6 +703,7 @@ namespace ExplorerNative
                     if (move && extras != null)
                         foreach (var link in foundLinks)
                             extras.NestedLinks.Add((link, Path.Combine(destRoot, Path.GetRelativePath(source, link))));
+                    else if (extras != null) extras.LinksLeftOut += foundLinks.Count;
 
                     foreach (var directory in foundDirectories)
                     {

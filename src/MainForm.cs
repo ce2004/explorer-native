@@ -2370,6 +2370,14 @@ namespace ExplorerNative
             await NavigateAsync(folder, preferPath: paths[0], onPane: pane);
             if (IsDisposed) return false;
 
+            // The tray refuses these before the window comes up; the select
+            // command and a menu path come straight here.
+            if (Commands.SpreadRefusal(paths) is { } spread)
+            {
+                Announce(spread, isError: true);
+                return false;
+            }
+
             var wanted = new HashSet<string>(paths.Select(p => p.TrimEnd('\\')), StringComparer.OrdinalIgnoreCase);
             var rows = new List<int>();
             for (int i = 0; i < pane.Entries.Count; i++)
@@ -9996,7 +10004,8 @@ namespace ExplorerNative
                     // A move out of Drive with any failure trashed nothing, so
                     // it is said as the copy it was.
                     AnnounceOperation("copy.partial",
-                        NameRules.PartialTransferSentence(result.Copied, result.Failed, move, fromDrive));
+                        NameRules.PartialTransferSentence(result.Copied, result.Failed, move, fromDrive) +
+                        TransferRules.LinksLeftOutSaid(result.LinksLeftOut));
                     ShowErrors(result.Errors);
                 }
                 // Not "Move complete" over the warnings that some originals stayed.
@@ -10014,13 +10023,15 @@ namespace ExplorerNative
                 else if (result.AlreadyThere > 0)
                     AnnounceOperation(move ? "move.done" : "copy.done",
                         $"Copied. {NameRules.Items(result.AlreadyThere, "file")} " +
-                        $"{(result.AlreadyThere == 1 ? "was" : "were")} already there");
+                        $"{(result.AlreadyThere == 1 ? "was" : "were")} already there" +
+                        TransferRules.LinksLeftOutSaid(result.LinksLeftOut));
                 else if (result.Copied == 0 && result.Collisions.SkippedCount > 0)
                     AnnounceOperation(move ? "move.done" : "copy.done",
                         $"Nothing was {(move ? "moved" : "copied")}. " +
                         $"{NameRules.Items(result.Collisions.SkippedCount, "file")} " +
                         $"{(result.Collisions.SkippedCount == 1 ? "was" : "were")} already there and left alone");
-                else AnnounceOperation(move ? "move.done" : "copy.done", move ? "Move complete" : "Copy complete");
+                else AnnounceOperation(move ? "move.done" : "copy.done", (move ? "Move complete" : "Copy complete") +
+                    TransferRules.LinksLeftOutSaid(result.LinksLeftOut));
 
                 // Last, and after the outcome, because it is the more specific
                 // sentence: "Copy complete" is not much use to somebody about to

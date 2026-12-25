@@ -124,6 +124,18 @@ namespace ExplorerNative
             equal("commands: a top folder is selected in its drive", @"D:\", Commands.FolderToSelectIn(@"D:\Music\", "::drives") ?? "null");
             equal("commands: a whole drive is selected in the drive list, never opened", "::drives", Commands.FolderToSelectIn(@"D:\", "::drives") ?? "null");
             equal("commands: a whole share is a row nowhere", "null", Commands.FolderToSelectIn(@"\\server\share", "::drives") ?? "null");
+            // 7.5.5: paths in two folders ran on the first folder's only, and answered ok.
+            check("commands: paths in one folder go together, whatever the capitals or the last slash",
+                Commands.SpreadRefusal(new[] { @"D:\Music\a.flac", @"d:\music\b\" }) == null, null);
+            check("commands: two drives go together, in the drive list", Commands.SpreadRefusal(new[] { @"C:\", @"D:\" }) == null, null);
+            check("commands: paths in two folders are refused", Commands.SpreadRefusal(new[] { @"D:\Music\a.flac", @"D:\Films\b.mkv" }) != null, null);
+            check("commands: before anything is selected or shown",
+                Regex.IsMatch(tray, @"SpreadRefusal\(.*?return spread;\s*ShowWindow\(\);", RegexOptions.Singleline) &&
+                Regex.IsMatch(main, @"SpreadRefusal\(paths\)"), null);
+            check("commands: play says why nothing played",
+                Regex.IsMatch(tray, @"Register\(""play"".*?refused: true.*?if \(!PlayAudioFile\(given\[0\]\)\)\s*throw", RegexOptions.Singleline), null);
+            check("quit: asked, then not run a second time",
+                Regex.IsMatch(tray, @"""Quit anyway\?""\)\) return;.*?if \(_quitting\) return;.*?""app\.quitting""", RegexOptions.Singleline), null);
             var selecting = Regex.Match(main, @"Task<bool> SelectFromOutside\(.*?\n        \}", RegexOptions.Singleline).Value;
             check("commands: nothing selected, nothing run", selecting.Contains("Commands.FolderToSelectIn(paths[0], DrivesPath)") &&
                 !selecting.Contains("NavigateAsync(paths[0])") && !selecting.Contains("return !IsDisposed"), null);

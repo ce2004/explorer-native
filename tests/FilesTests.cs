@@ -2844,6 +2844,28 @@ namespace ExplorerNative
                     Directory.Exists(moved) ? "a real folder arrived" : "nothing arrived");
                 Check("link: and it is gone from where it was", !Directory.Exists(link));
 
+                // 7.5.5: a link inside a copied folder is left out, and said.
+                var holder = Path.Combine(root, "holder");
+                Directory.CreateDirectory(Path.Combine(holder, "sub"));
+                File.WriteAllText(Path.Combine(holder, "own.txt"), "own");
+                var inner = Path.Combine(holder, "sub", "L");
+                Junction(inner, target);
+                var plainCopy = await RoboCopyEngine.RunAsync(new[] { holder }, dst, move: false, 4,
+                    PasteConflictPolicy.AutoRename, null, CancellationToken.None);
+                Equal("link: a copy counts the link it left out", "1 link, 0 failed",
+                    $"{plainCopy.LinksLeftOut} link, {plainCopy.Failed} failed");
+                Check("link: and what it leads to is not in the copy",
+                    FileThere(Path.Combine(dst, "holder", "own.txt")) &&
+                    !FileThere(Path.Combine(dst, "holder", "sub", "L", "precious.txt")));
+                var again = await RoboCopyEngine.RunAsync(new[] { holder }, dst, move: false, 4,
+                    PasteConflictPolicy.AutoRename, null, CancellationToken.None);
+                Equal("link: and so does a copy under a new name", "1", again.LinksLeftOut.ToString());
+                var movedFolder = await RoboCopyEngine.RunAsync(new[] { holder }, Path.Combine(root, "tgt2"), move: true, 4,
+                    PasteConflictPolicy.AutoRename, null, CancellationToken.None);
+                Equal("link: a move takes the link along, so none is left out", "0", movedFolder.LinksLeftOut.ToString());
+                Equal("link: said after the outcome", "|. 1 link to another place was left out|. 2 links to other places were left out",
+                    string.Join("|", TransferRules.LinksLeftOutSaid(0), TransferRules.LinksLeftOutSaid(1), TransferRules.LinksLeftOutSaid(2)));
+
                 // The same, colliding, which goes through the managed engine.
                 var link2 = Path.Combine(src, "K");
                 Junction(link2, target);

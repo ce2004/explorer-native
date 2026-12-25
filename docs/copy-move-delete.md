@@ -6,7 +6,7 @@ Part of the Explorer Native notes for Claude; CLAUDE.md says when to read this f
 
 - Robocopy and the managed engine both overwrite, so apply the conflict policy before either runs. "Ask" is resolved by the window once per paste, on top-level names. Engines report `ConflictOutcomes` with names.
 - Resolve name collisions before the recursion check. Within one paste, names given out are reserved.
-- Plans include folders (empty ones survive). Move junctions as links. A same-volume move is a rename. Walks skip links, not reparse points.
+- Plans include folders (empty ones survive). Move junctions as links. A same-volume move is a rename. Walks skip links, not reparse points. A copy leaves links inside folders out (robocopy /XJ counts them as nothing), so the planning walk counts them and the outcome says so (`TransferResult.LinksLeftOut`, `TransferRules.LinksLeftOutSaid`, 7.5.5); a move takes them along.
 - Robocopy: short retries locally, long on shares. `/UNILOG` for names, `/MT` always. Call `WaitForExit()` after `WaitForExitAsync`. Robocopy skips files with matching size and mtime.
 - On cancel, `RemoveHalfWritten` runs on a worker. It never touches pre-existing files, and `LooksComplete` decides what is finished (name, size, date and tail alone were all wrong).
 - What was deleted is found by looking, with `ShellDelete.IsGone`, never `!File.Exists`: a USB drive pulled out or a share that dropped answers "not there" for everything, and all of it was announced as deleted (and the other end of a synced folder trashed). Gone means Windows says there is no such thing and its drive still answers; anything else is an error to report.

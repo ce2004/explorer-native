@@ -33,6 +33,16 @@ namespace ExplorerNative
                 return string.IsNullOrEmpty(name) || !FileOperations.SamePath(Path.Combine(destination, name), p);
             }).ToArray();
 
+        /// <summary>
+        /// What is added to a copy's outcome when folders in it held links:
+        /// they are not followed, so what they lead to is not in the copy.
+        /// Empty when there were none.
+        /// </summary>
+        internal static string LinksLeftOutSaid(int count) =>
+            count <= 0 ? ""
+            : count == 1 ? ". 1 link to another place was left out"
+            : $". {count:N0} links to other places were left out";
+
         /// <summary>Said when everything cut is already in the folder it was pasted into.</summary>
         internal static string AlreadyHereSaid(int count) =>
             count == 1
