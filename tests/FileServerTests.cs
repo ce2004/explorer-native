@@ -1002,7 +1002,10 @@ namespace ExplorerNative
             fresh.Tcp.ReceiveTimeout = 3000;
             watch.Restart();
             Check("a signed-in connection is ended", idle.Read().Code == 0);
-            Check("so is one in the middle of an upload", midTransfer.Read().Code == 0);
+            // The data connection may go first, and then the caller is told so before the line goes dead.
+            var (last, words) = midTransfer.Read();
+            if (last == 426) (last, _) = midTransfer.Read();
+            Check("so is one in the middle of an upload", last == 0, words);
             Check("and one that had not signed in", fresh.Read().Code == 0);
             Check("all without waiting for a timeout", watch.ElapsedMilliseconds < 2500, watch.ElapsedMilliseconds + " ms");
 

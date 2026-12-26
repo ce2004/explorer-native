@@ -2646,7 +2646,7 @@ namespace ExplorerNative
 
                     for (int i = 0; i < 15; i++)
                     {
-                        var probe = System.Threading.Tasks.Task.Run(() => System.IO.File.Exists(file));
+                        var probe = System.Threading.Tasks.Task.Run(() => System.IO.File.Exists(NameRules.ExactPath(file)));
                         if (await System.Threading.Tasks.Task.WhenAny(probe, System.Threading.Tasks.Task.Delay(5000)) == probe && probe.Result)
                         {
                             PostUi(() =>

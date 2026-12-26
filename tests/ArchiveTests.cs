@@ -1085,6 +1085,11 @@ namespace ExplorerNative
                     window.Show();
                     Application.DoEvents();
 
+                    // Again, because DoEvents with no message loop running takes the
+                    // context away as it returns. The reports then went to the thread
+                    // pool, and now and then the last two were drawn the wrong way round.
+                    SynchronizationContext.SetSynchronizationContext(
+                        new WindowsFormsSynchronizationContext());
                     var progress = new Progress<TransferProgress>(p => window.Update(p));
 
                     var task = ArchiveEngine.CompressAsync(

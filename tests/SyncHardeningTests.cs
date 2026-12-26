@@ -40,6 +40,7 @@ namespace ExplorerNative
                 NotNewsTests(sandbox);
                 await WatcherIgnoresLeftOutChangesTests(sandbox);
                 await FastLaneReplacementHistoryTests(sandbox);
+                await ReadOnlyFileTakesDrivesEditTests(sandbox);
                 await OpenFileWaitsTests(sandbox);
                 await HiddenThingsSyncTests(sandbox);
                 await ManyDeletesGoTogetherTests(sandbox);
@@ -356,6 +357,21 @@ namespace ExplorerNative
         }
 
         // ---------------- history ----------------
+
+        /// <summary>7.5.7: Drive's newer copy could never replace a read-only file, pass after pass.</summary>
+        private static async Task ReadOnlyFileTakesDrivesEditTests(string sandbox)
+        {
+            using var rig = new Rig(sandbox);
+            var id = rig.Drive.AddFile("a.txt", Encoding.UTF8.GetBytes("first"), T0, rig.FolderId);
+            await rig.Pass();
+            var path = Path.Combine(rig.Local, "a.txt");
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            rig.Drive.Edit(id, Encoding.UTF8.GetBytes("edited"), T0.AddHours(1));
+            var problem = await rig.Pass();
+            Equal("sync: Drive's edit replaces a read-only file on the PC", "edited", File.ReadAllText(path));
+            Check("sync: and nothing is said to be wrong", string.IsNullOrEmpty(problem), problem);
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
 
         /// <summary>
         /// A batch of small edits goes up through the fast lane, which replaces

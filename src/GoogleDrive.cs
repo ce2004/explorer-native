@@ -1183,7 +1183,7 @@ namespace ExplorerNative
                     return "the download did not match Google Drive's copy";
 
                 if (remote.Modified > DateTime.MinValue) File.SetLastWriteTimeUtc(partial, remote.Modified);
-                File.Move(partial, destination, overwrite: true);
+                FileOperations.MoveReplacing(partial, destination);
                 Note($"copied {Path.GetFileName(source)} straight from Google ({remote.Size:N0} bytes)");
                 return null;
             }

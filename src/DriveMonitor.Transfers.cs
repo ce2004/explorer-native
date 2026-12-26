@@ -1977,7 +1977,12 @@ namespace ExplorerNative
             // a file saved there since the check above is never overwritten:
             // the move fails, and the download waits whole in its ".partial".
             Mine(localPath);
-            try { File.Move(partial, localPath, overwrite: scanned != null); }
+            // A read-only one too: refused, it failed the same way every pass.
+            try
+            {
+                if (scanned != null) FileOperations.MoveReplacing(partial, localPath);
+                else File.Move(partial, localPath, overwrite: false);
+            }
             catch (IOException) when (scanned == null && OnDisk(localPath)) { return null; }
             lock (_fastGate) state.Partials.Remove(path);
 

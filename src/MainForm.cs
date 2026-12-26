@@ -9165,13 +9165,13 @@ namespace ExplorerNative
             }
 
             // One file is just the verb, as everywhere (NameRules.SayCount).
-            AnnounceOperation("drive.upload.done", done == 0 && work.Folders.Count == 0
+            AnnounceOperation("drive.upload.done", (done == 0 && work.Folders.Count == 0
                 ? "Nothing was uploaded. The files were already there and left alone"
                 : work.Folders.Count > 0
                 ?$"Uploaded {NameRules.Items(done, "file")} in " +
                   $"{(work.Folders.Count == 1 ? "one folder" : $"{work.Folders.Count:N0} folders")} to Google Drive"
                 : done == 1 ? "Uploaded to Google Drive"
-                : $"Uploaded {done:N0} files to Google Drive");
+                : $"Uploaded {done:N0} files to Google Drive") + TransferRules.LinksLeftOutSaid(upload.LinksLeftOut));
 
             // Last, and after the outcome, for the same reason the local path says
             // it last: "Uploaded 12 files" is not much use to somebody about to go

@@ -1,3 +1,12 @@
+7.5.7
+Bug fixed: if you moved a folder to Google Drive and it had a link to another folder in it, empty folders in that other folder were deleted from your PC. Now only the folder you moved is tidied away.
+Bug fixed: if you moved a link to a folder to Google Drive, the files it led to were deleted from your PC once they were in Google Drive. Now they are copied, nothing is removed, and it tells you.
+Bug fixed: if you copied a folder with links in it to Google Drive, the links were left out and nothing said so. Now it says how many were left out.
+Bug fixed: if a file was read-only on your PC and a newer one was in Google Drive, folder sync could never update it. Now it does.
+Bug fixed: if you uploaded a file with the web app and chose to replace a read-only one, the upload failed. Now it replaces it.
+Bug fixed: if a read-only folder was moved to Google Drive, or moved with links in it, the empty folder was left behind. Now it goes.
+Bug fixed: if audio should carry on after a restart, and the file was in a folder whose name ends in a dot (like "Backup."), it didn't. Now it does.
+
 7.5.6
 Bug fixed: if you copied or moved a folder and it was given a new name because one was there already, or was merged into the one there, new folders lost settings like hidden. Now they keep them.
 Bug fixed: if you moved a read-only folder into one with the same name, the old folder was left behind, empty. Now it goes.

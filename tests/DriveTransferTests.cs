@@ -335,6 +335,29 @@ namespace ExplorerNative
                 up.FilesUploaded == 3 && !Directory.Exists(dotted) && up.Errors.Count == 0,
                 $"{up.FilesUploaded} sent, dotted there {Directory.Exists(dotted)} {string.Join(" | ", up.Errors)}");
 
+            // 7.5.7: the tidying after a move went through links, and stopped at read-only folders.
+            var outside = Path.Combine(local, "outside");
+            Directory.CreateDirectory(Path.Combine(outside, "empty"));
+            File.WriteAllText(Path.Combine(outside, "theirs.txt"), "theirs");
+            var holder = Path.Combine(local, "holder");
+            Directory.CreateDirectory(Path.Combine(holder, "sub"));
+            File.WriteAllText(Path.Combine(holder, "sub", "own.txt"), "own");
+            File.SetAttributes(Path.Combine(holder, "sub"), FileAttributes.Directory | FileAttributes.ReadOnly);
+            ReparseLinks.CreateJunction(Path.Combine(holder, "L"), outside);
+            up = await Send(true, holder);
+            Check("moving a folder with a link in it to Drive leaves empty folders behind the link alone",
+                Directory.Exists(Path.Combine(outside, "empty")) && File.Exists(Path.Combine(outside, "theirs.txt")));
+            Check("and the link stays, and is counted", up.LinksLeftOut == 1 && Directory.Exists(Path.Combine(holder, "L")) && up.Errors.Count == 0,
+                $"{up.LinksLeftOut} {string.Join(" | ", up.Errors)}");
+            Check("and its read-only folder is tidied away", !Directory.Exists(Path.Combine(holder, "sub")));
+
+            up = await Send(true, Path.Combine(holder, "L"));
+            Check("moving a link itself to Drive sends what it leads to and deletes none of it",
+                up.FilesUploaded == 1 && File.Exists(Path.Combine(outside, "theirs.txt")) && Directory.Exists(Path.Combine(outside, "empty")) &&
+                up.Errors.Count == 1 && up.Errors[0].Contains("a link to a folder"),
+                $"{up.FilesUploaded} sent {string.Join(" | ", up.Errors)}");
+            Directory.Delete(Path.Combine(holder, "L"), recursive: false);
+
             // One another program holds without sharing delete: copied, kept, and said.
             var held = Path.Combine(local, "held.txt");
             File.WriteAllText(held, "held");

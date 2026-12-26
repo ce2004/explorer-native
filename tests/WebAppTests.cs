@@ -2109,6 +2109,21 @@ namespace ExplorerNative
 
             // 5. Room for the number.
             var nearLimit = new string('n', 250) + ".flac";
+            var swap = Path.Combine(Path.GetTempPath(), "en-web-ro-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(swap);
+            try
+            {
+                File.WriteAllText(Path.Combine(swap, "a.txt"), "old");
+                File.WriteAllText(Path.Combine(swap, "new.part"), "new");
+                File.SetAttributes(Path.Combine(swap, "a.txt"), FileAttributes.ReadOnly);
+                string why = "";
+                try { ConnectFiles.MoveIntoPlace(Path.Combine(swap, "new.part"), swap, "a.txt", PasteConflictPolicy.Overwrite); }
+                catch (Exception ex) { why = ex.Message; }
+                Check("an upload told to replace a read-only file replaces it", File.ReadAllText(Path.Combine(swap, "a.txt")) == "new", why);
+                File.SetAttributes(Path.Combine(swap, "a.txt"), FileAttributes.Normal);
+            }
+            finally { Directory.Delete(swap, recursive: true); }
+
             var numbered = ConnectFiles.UniqueLocalName(nearLimit, n => n == nearLimit);
             Check("a name near the limit is shortened before it is numbered, keeping its extension",
                 numbered.Length <= 255 && numbered.EndsWith(".flac") && numbered != nearLimit, $"{numbered.Length}");

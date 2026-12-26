@@ -45,6 +45,9 @@ namespace ExplorerNative
         /// up empty, and nothing said its files were missing.
         /// </summary>
         public IReadOnlyList<string> Unreadable { get; init; } = Array.Empty<string>();
+
+        /// <summary>Links found inside the folders, as relative paths: not followed, so not sent, and said.</summary>
+        public IReadOnlyList<string> Links { get; init; } = Array.Empty<string>();
     }
 
     /// <summary>
@@ -248,6 +251,7 @@ namespace ExplorerNative
             var roots = new List<string>();
             var rootNames = new List<string>();
             var unreadable = new List<string>();
+            var links = new List<string>();
             long total = 0;
 
             // Two source folders of one name, Music from two drives, were one
@@ -280,7 +284,7 @@ namespace ExplorerNative
                     topNames.Add(sentAs);
                     roots.Add(source);
                     rootNames.Add(sentAs);
-                    Walk(source, sentAs, files, folders, unreadable, ref total);
+                    Walk(source, sentAs, files, folders, unreadable, links, ref total);
                     continue;
                 }
 
@@ -297,7 +301,7 @@ namespace ExplorerNative
                 total += size;
             }
 
-            return new UploadWork(files, folders, roots, total) { SourceNames = rootNames, Unreadable = unreadable };
+            return new UploadWork(files, folders, roots, total) { SourceNames = rootNames, Unreadable = unreadable, Links = links };
         }
 
         /// <summary>
@@ -309,7 +313,7 @@ namespace ExplorerNative
         /// </summary>
         private static void Walk(
             string root, string rootName, List<UploadFile> files, List<string> folders,
-            List<string> unreadable, ref long total)
+            List<string> unreadable, List<string> links, ref long total)
         {
             var queue = new Queue<(string Path, string Relative)>();
             queue.Enqueue((root, rootName));
@@ -335,7 +339,11 @@ namespace ExplorerNative
                     // this one's name. Following one can walk in a circle for ever,
                     // and at best it copies a whole disk into a folder that looked
                     // like it held six files.
-                    if ((attributes & FileAttributes.ReparsePoint) != 0 && NameRules.IsLink(entry)) continue;
+                    if ((attributes & FileAttributes.ReparsePoint) != 0 && NameRules.IsLink(entry))
+                    {
+                        links.Add(relative + "\\" + entry.Name);
+                        continue;
+                    }
 
                     if ((attributes & FileAttributes.Directory) != 0)
                     {
@@ -374,6 +382,18 @@ namespace ExplorerNative
 
             foreach (var folder in work.Unreadable)
                 Fail(folder, "Windows would not let Explorer Native look inside this folder, so nothing in it was sent");
+
+            // A chosen link leads to a folder that lives somewhere else. Drive
+            // has no links, so what is in it goes up, but the files are not this
+            // folder's to take away.
+            LinksLeftOut = work.Links.Count;
+            if (_move)
+                foreach (var root in work.SourceFolders.Where(FileOperations.IsLinkAt))
+                {
+                    _linkedRoots.Add(Path.TrimEndingDirectorySeparator(root) + "\\");
+                    Fail(Path.GetFileName(Path.TrimEndingDirectorySeparator(root)),
+                        "it is a link to a folder somewhere else, so what is in it was copied and nothing was removed");
+                }
 
             // Said before anything is sent, so the dialog opens with the real
             // numbers in it rather than "calculating" for the seven hundred
@@ -557,6 +577,7 @@ namespace ExplorerNative
                 SourceFolders = kept.Select(i => work.SourceFolders[i]).ToList(),
                 SourceNames = sentAs == null ? null : kept.Where(i => i < sentAs.Count).Select(i => sentAs[i]).ToList(),
                 Unreadable = work.Unreadable.Where(f => !dropped.Contains(Top(f))).ToList(),
+                Links = work.Links.Where(f => !dropped.Contains(Top(f))).ToList(),
                 TotalBytes = files.Sum(f => f.Size),
             };
         }
@@ -608,6 +629,15 @@ namespace ExplorerNative
         /// must not delete their empty local originals.
         /// </summary>
         private readonly ConcurrentDictionary<string, byte> _failedFolders = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Links in the folders sent, which stay where they are.</summary>
+        public int LinksLeftOut { get; private set; }
+
+        /// <summary>The links chosen for a move, each ending in a backslash: nothing beneath them is deleted.</summary>
+        private readonly List<string> _linkedRoots = new();
+
+        private bool ThroughALink(string path) =>
+            _linkedRoots.Any(root => (path + "\\").StartsWith(root, StringComparison.OrdinalIgnoreCase));
 
         private bool FolderFailed(string relative)
         {
@@ -800,7 +830,7 @@ namespace ExplorerNative
                         // Said when it fails. This was `catch { }`: a read-only
                         // or open file was copied, left on this PC, and the move
                         // reported as done with both copies in place.
-                        if (RemoveSource(file.LocalPath) is { } why) Fail(name, why);
+                        if (!ThroughALink(file.LocalPath) && RemoveSource(file.LocalPath) is { } why) Fail(name, why);
                     }
                     else Fail(name, "it changed while it was being sent, so it was copied and the original was kept on this PC");
                 }
@@ -1056,6 +1086,7 @@ namespace ExplorerNative
             for (int i = 0; i < roots.Count; i++)
             {
                 var root = roots[i];
+                if (ThroughALink(root)) continue;
                 // The name the tree went up as (before any keep-both rename,
                 // which is how the folder table knows it).
                 var sentName = sentNames != null && i < sentNames.Count
@@ -1063,16 +1094,22 @@ namespace ExplorerNative
                     : Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
                 var rootTrimmed = Path.TrimEndingDirectorySeparator(root);
 
-                List<string> directories;
-                try
+                // By hand, never through a link: AllDirectories goes through
+                // them, so empty folders wherever a link led were deleted too.
+                var directories = new List<string>();
+                var waiting = new Stack<string>();
+                waiting.Push(root);
+                while (waiting.Count > 0)
                 {
-                    directories = Directory
-                        .EnumerateDirectories(root, "*", SearchOption.AllDirectories)
-                        .ToList();
+                    var at = waiting.Pop();
+                    directories.Add(at);
+                    try
+                    {
+                        foreach (var sub in new DirectoryInfo(at).EnumerateDirectories())
+                            if (!NameRules.IsLink(sub)) waiting.Push(NameRules.ExactPath(sub.FullName));
+                    }
+                    catch (Exception ex) { Diag.Note(ex); }
                 }
-                catch { continue; }
-
-                directories.Add(root);
 
                 // Deepest first: a parent only becomes empty once its children
                 // have gone, and one pass in that order is enough.
@@ -1090,9 +1127,9 @@ namespace ExplorerNative
                     {
                         var exact = NameRules.ExactPath(directory);
                         if (!Directory.EnumerateFileSystemEntries(exact).Any())
-                            Directory.Delete(exact);
+                            FileOperations.DeleteDeepestFirst(new List<string> { exact });
                     }
-                    catch { }
+                    catch (Exception ex) { Diag.Note(ex); }
                 }
             }
         }

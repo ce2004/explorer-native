@@ -1047,7 +1047,10 @@ namespace ExplorerNative
                 foreach (var error in upload.Errors) { var f = FailureFor(error, paths); job.Fail(f.Path, f.Error); }
             }
             var c = upload.Collisions;
-            if (CollisionSentence(c) is { } said) job.Say(said);
+            var said = CollisionSentence(c);
+            var links = TransferRules.LinksLeftOutSaid(upload.LinksLeftOut).TrimStart('.', ' ');
+            if (links.Length > 0) said = said == null ? links + "." : said + " " + links + ".";
+            if (said != null) job.Say(said);
         }
 
         /// <summary>A copy or move with both ends on Drive, reported as Google answers.</summary>
@@ -1439,7 +1442,13 @@ namespace ExplorerNative
                 }
                 try
                 {
-                    File.Move(Io(file), Io(target), overwrite: conflict == PasteConflictPolicy.Overwrite);
+                    // Replace means a read-only file too. One in use keeps its
+                    // access denied, which the callers tell apart.
+                    try { File.Move(Io(file), Io(target), overwrite: conflict == PasteConflictPolicy.Overwrite); }
+                    catch (UnauthorizedAccessException) when (conflict == PasteConflictPolicy.Overwrite && !HeldOpen(target))
+                    {
+                        FileOperations.MoveReplacing(Io(file), Io(target));
+                    }
                     return target;
                 }
                 catch (Exception e) when (attempt < 100 && conflict != PasteConflictPolicy.Overwrite &&

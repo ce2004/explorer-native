@@ -1821,9 +1821,9 @@ namespace ExplorerNative
                     var exact = NameRules.ExactPath(dir);
                     if (Directory.Exists(exact) && !FileOperations.IsLinkAt(exact) &&
                         !Directory.EnumerateFileSystemEntries(exact).Any())
-                        Directory.Delete(exact, recursive: false);
+                        FileOperations.DeleteDeepestFirst(new List<string> { exact });
                 }
-                catch { }
+                catch (Exception ex) { Diag.Note(ex); }
             }
 
             return (moved, problems, fileLinksLeft);
